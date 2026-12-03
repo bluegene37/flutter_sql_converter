@@ -796,12 +796,48 @@ class _MainViewState extends State<MainView> {
         final usedExpressions = <String>[];
         for (final task in parsed.allTasksFlattened) {
           for (final join in task.joins) {
+            // Gene - Dec 4, 2026: Collect link condition expressions and upper BETWEEN bounds for parameter usage checks.
+            if (join.conditionExpression.isNotEmpty) {
+              usedExpressions.add(join.conditionExpression.toLowerCase());
+            }
             for (final cond in join.conditions) {
               usedExpressions.add(cond.sourceExpression.toLowerCase());
+              if (cond.upperExpression.isNotEmpty) {
+                usedExpressions.add(cond.upperExpression.toLowerCase());
+              }
             }
           }
           for (final cond in task.whereConditions) {
+            if (cond.lhsExpression.isNotEmpty) {
+              usedExpressions.add(cond.lhsExpression.toLowerCase());
+            }
             usedExpressions.add(cond.valueExpression.toLowerCase());
+            if (cond.upperExpression.isNotEmpty) {
+              usedExpressions.add(cond.upperExpression.toLowerCase());
+            }
+          }
+          // Gene - Dec 4, 2026: Include SQL_WHERE_U, task Range Exp, Updates, Link/column init expressions, and Direct SQL args.
+          if (task.sqlWhereClause.isNotEmpty) {
+            usedExpressions.add(task.sqlWhereClause.toLowerCase());
+          }
+          if (task.taskRangeExpression.isNotEmpty) {
+            usedExpressions.add(task.taskRangeExpression.toLowerCase());
+          }
+          for (final a in task.assignments) {
+            usedExpressions.add(a.expression.toLowerCase());
+            if (a.conditionExpression.isNotEmpty) {
+              usedExpressions.add(a.conditionExpression.toLowerCase());
+            }
+          }
+          for (final col in task.columns) {
+            if (col.initExpression.isNotEmpty) {
+              usedExpressions.add(col.initExpression.toLowerCase());
+            }
+          }
+          if (task.directSql != null) {
+            for (final arg in task.directSql!.inputArguments) {
+              usedExpressions.add(arg.expressionSyntax.toLowerCase());
+            }
           }
         }
 

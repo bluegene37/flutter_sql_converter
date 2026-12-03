@@ -9,17 +9,45 @@ import '../models/unipaas_models.dart';
 /// source lives on one of these cannot be turned into a runnable query.
 const Set<String> _nonSqlDataSources = {
   'Memory',
+  // Gene - Dec 4, 2026: Also treat UniPaaS 'Memory Tables' database gateway name as non-SQL.
+  'Memory Tables',
   'Default XML Database',
   'SQLite Database',
   'Email',
   'Google',
 };
 
+// Gene - Dec 4, 2026: Field model definition parsed from Models.xml for inherited column/variable SQL types.
+class _FieldModelDef {
+  final String id;
+  final String attrObj;
+  final String picture;
+  final int whole;
+  final int dec;
+  final int size;
+  final String parentComp;
+  final String parentObj;
+
+  const _FieldModelDef({
+    required this.id,
+    this.attrObj = '',
+    this.picture = '',
+    this.whole = 0,
+    this.dec = 0,
+    this.size = 0,
+    this.parentComp = '-1',
+    this.parentObj = '',
+  });
+}
+
 class SchemaService {
   final Map<String, SchemaTable> _tables = {};
   final List<ProgramMetadata> _programs = [];
   bool _isLoaded = false;
   final Set<String> _loadedDataSourcesPaths = {};
+  // Gene - Dec 4, 2026: Field model definitions from Models.xml, keyed by model ID.
+  final Map<String, _FieldModelDef> _models = {};
+  final Set<String> _loadedModelsPaths = {};
 
   bool get isLoaded => _isLoaded;
   List<ProgramMetadata> get programs => _programs;
@@ -83,6 +111,8 @@ class SchemaService {
 
   Future<void> loadDataSourcesXmlFromDir(String dirPath) async {
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    // Gene - Dec 4, 2026: Load Models.xml before DataSources.xml so inherited column types resolve.
+    await loadModelsXmlFromDir(dirPath);
     final candidates = [
       '$dirPath/DataSources.xml',
       '$dirPath/source/DataSources.xml',
@@ -99,6 +129,219 @@ class SchemaService {
     }
   }
 
+  // Gene - Dec 4, 2026: Discover and parse Models.xml from the repository directory or its parent/source sibling.
+  Future<void> loadModelsXmlFromDir(String dirPath) async {
+    final candidates = [
+      '$dirPath/Models.xml',
+      '$dirPath/source/Models.xml',
+      '${Directory(dirPath).parent.path}/Models.xml',
+      '${Directory(dirPath).parent.path}/source/Models.xml',
+    ];
+
+    for (final path in candidates) {
+      final file = File(path);
+      if (await file.exists()) {
+        await loadModelsXml(file.path);
+        break;
+      }
+    }
+  }
+
+  // Gene - Dec 4, 2026: Parse Models.xml once per path to populate field type inheritance definitions.
+  Future<void> loadModelsXml(String xmlFilePath) async {
+    if (_loadedModelsPaths.contains(xmlFilePath)) return;
+    final file = File(xmlFilePath);
+    if (!await file.exists()) return;
+    _loadedModelsPaths.add(xmlFilePath);
+
+    try {
+      final xml = await file.readAsString();
+      parseModelsString(xml);
+    } catch (e) {
+      // ignore: avoid_print
+      print('Error parsing Models.xml: $e');
+    }
+  }
+
+  // Gene - Dec 4, 2026: Parse Models.xml content directly for field model inheritance.
+  void parseModelsString(String xmlString) {
+    String? modelId;
+    bool openedViaModelTag = false;
+    bool hasFieldProps = false;
+    int propDepth = 0;
+    bool inFieldProps = false;
+    String attrObj = '';
+    String picture = '';
+    int whole = 0;
+    int dec = 0;
+    int size = 0;
+    String parentComp = '-1';
+    String parentObj = '';
+
+    void flushModel() {
+      if (modelId != null && hasFieldProps) {
+        _models[modelId!] = _FieldModelDef(
+          id: modelId!,
+          attrObj: attrObj,
+          picture: picture,
+          whole: whole,
+          dec: dec,
+          size: size,
+          parentComp: parentComp,
+          parentObj: parentObj,
+        );
+      }
+      modelId = null;
+      openedViaModelTag = false;
+      hasFieldProps = false;
+      propDepth = 0;
+      inFieldProps = false;
+    }
+
+    for (final event in parseEvents(xmlString)) {
+      if (event is XmlStartElementEvent) {
+        switch (event.name) {
+          case 'Object':
+            if (propDepth == 0) {
+              flushModel();
+              modelId = _attr(event, 'id');
+              openedViaModelTag = false;
+              attrObj = '';
+              picture = '';
+              whole = 0;
+              dec = 0;
+              size = 0;
+              parentComp = '-1';
+              parentObj = '';
+            }
+            break;
+
+          case 'PropertyList':
+            if (modelId != null && !event.isSelfClosing) {
+              propDepth++;
+              if (propDepth == 1) {
+                final kind = _attr(event, 'model');
+                inFieldProps = kind == null || kind == 'FIELD';
+                if (inFieldProps) hasFieldProps = true;
+              }
+            }
+            break;
+
+          case 'Model':
+            if (modelId != null && inFieldProps) {
+              final ao = _attr(event, 'attr_obj');
+              if (ao != null && ao.isNotEmpty) attrObj = ao;
+              final po = _attr(event, 'obj');
+              if (po != null && po.isNotEmpty) parentObj = po;
+              final pc = _attr(event, 'comp');
+              if (pc != null && pc.isNotEmpty) parentComp = pc;
+            } else if (propDepth == 0 && modelId == null) {
+              final idAttr = _attr(event, 'id');
+              if (idAttr != null && idAttr.isNotEmpty && !event.isSelfClosing) {
+                modelId = idAttr;
+                openedViaModelTag = true;
+                attrObj = _attr(event, 'attr_obj') ?? '';
+                picture = '';
+                whole = 0;
+                dec = 0;
+                size = 0;
+                parentComp = '-1';
+                parentObj = '';
+              }
+            }
+            break;
+
+          case 'Picture':
+            if (modelId != null && inFieldProps) {
+              picture = _attr(event, 'valUnicode') ?? _attr(event, 'val') ?? picture;
+            }
+            break;
+
+          case '_Whole':
+            if (modelId != null && inFieldProps) {
+              whole = int.tryParse(_attr(event, 'val') ?? '') ?? whole;
+            }
+            break;
+
+          case '_Dec':
+            if (modelId != null && inFieldProps) {
+              dec = int.tryParse(_attr(event, 'val') ?? '') ?? dec;
+            }
+            break;
+
+          case 'Size':
+            if (modelId != null && inFieldProps) {
+              size = int.tryParse(_attr(event, 'val') ?? '') ?? size;
+            }
+            break;
+        }
+      } else if (event is XmlEndElementEvent) {
+        switch (event.name) {
+          case 'PropertyList':
+            if (propDepth > 0) {
+              propDepth--;
+              if (propDepth == 0) inFieldProps = false;
+            }
+            break;
+
+          case 'Object':
+            if (propDepth == 0 && !openedViaModelTag) {
+              flushModel();
+            }
+            break;
+
+          case 'Model':
+            if (propDepth == 0 && openedViaModelTag) {
+              flushModel();
+            }
+            break;
+        }
+      }
+    }
+    flushModel();
+  }
+
+  // Gene - Dec 4, 2026: Resolve SQL column/variable type with transitive Models.xml parent lookup.
+  String resolveFieldSqlType({
+    required String attrObj,
+    String picture = '',
+    int whole = 0,
+    int dec = 0,
+    int size = 0,
+    String modelObj = '',
+    String modelComp = '-1',
+  }) {
+    var curAttrObj = attrObj;
+    var curPicture = picture;
+    var curWhole = whole;
+    var curDec = dec;
+    var curSize = size;
+    var curObj = modelObj;
+    var curComp = modelComp;
+    final visited = <String>{};
+
+    while (curObj.isNotEmpty && (curComp.isEmpty || curComp == '-1')) {
+      if (!visited.add(curObj)) break;
+      final def = _models[curObj];
+      if (def == null) break;
+      if (curAttrObj.isEmpty && def.attrObj.isNotEmpty) curAttrObj = def.attrObj;
+      if (curPicture.isEmpty && def.picture.isNotEmpty) curPicture = def.picture;
+      if (curWhole == 0 && def.whole > 0) curWhole = def.whole;
+      if (curDec == 0 && def.dec > 0) curDec = def.dec;
+      if (curSize == 0 && def.size > 0) curSize = def.size;
+      curObj = def.parentObj;
+      curComp = def.parentComp;
+    }
+
+    return UnipaasTypeMapper.sqlType(
+      attrObj: curAttrObj,
+      picture: curPicture,
+      whole: curWhole,
+      dec: curDec,
+      size: curSize,
+    );
+  }
+
   /// Parses DataSources.xml as an event stream. The file runs to ~19 MB, which
   /// is large enough that building a full document tree is wasteful.
   Future<void> loadDataSourcesXml(String xmlFilePath) async {
@@ -106,6 +349,12 @@ class SchemaService {
     final file = File(xmlFilePath);
     if (!await file.exists()) return;
     _loadedDataSourcesPaths.add(xmlFilePath);
+
+    // Gene - Dec 4, 2026: Ensure sibling Models.xml is loaded before resolving DataSources column types.
+    final siblingModels = File('${file.parent.path}/Models.xml');
+    if (await siblingModels.exists()) {
+      await loadModelsXml(siblingModels.path);
+    }
 
     try {
       final xml = await file.readAsString();
@@ -130,6 +379,8 @@ class SchemaService {
     var columnsByIsn = <String, SchemaColumn>{};
     var columnsInOrder = <SchemaColumn>[];
     var indexesById = <String, SchemaIndex>{};
+    // Gene - Dec 4, 2026: Track index list in XML order for 1-based positional index lookups.
+    var indexesInOrder = <SchemaIndex>[];
 
     String? columnId;
     String columnName = '';
@@ -139,6 +390,9 @@ class SchemaService {
     int columnWhole = 0;
     int columnDec = 0;
     int columnSize = 0;
+    // Gene - Dec 4, 2026: Capture column model inheritance reference (comp/obj).
+    String columnModelObj = '';
+    String columnModelComp = '-1';
 
     String? indexId;
     String indexName = '';
@@ -151,6 +405,8 @@ class SchemaService {
     // `<Segments>`, so the surrounding element has to be tracked.
     bool inColumns = false;
     bool inSegment = false;
+    // Gene - Dec 4, 2026: Track <Indexes> container so Mode/Primary only affect actual indexes.
+    bool inIndexes = false;
 
     void flushTable() {
       if (objId == null) return;
@@ -165,6 +421,7 @@ class SchemaService {
         columnsByIsn: columnsByIsn,
         columnsInOrder: columnsInOrder,
         indexesById: resolvedIndexes,
+        indexesInOrder: indexesInOrder,
       );
       objId = null;
     }
@@ -182,6 +439,12 @@ class SchemaService {
             columnsByIsn = <String, SchemaColumn>{};
             columnsInOrder = <SchemaColumn>[];
             indexesById = <String, SchemaIndex>{};
+            indexesInOrder = <SchemaIndex>[];
+            inColumns = false;
+            inIndexes = false;
+            inSegment = false;
+            columnId = null;
+            indexId = null;
             break;
 
           case 'ObjectType':
@@ -190,6 +453,10 @@ class SchemaService {
 
           case 'Columns':
             inColumns = true;
+            break;
+
+          case 'Indexes':
+            inIndexes = true;
             break;
 
           case 'Segment':
@@ -210,6 +477,8 @@ class SchemaService {
               columnWhole = 0;
               columnDec = 0;
               columnSize = 0;
+              columnModelObj = '';
+              columnModelComp = '-1';
               if (event.isSelfClosing) {
                 _commitColumn(columnsByIsn, columnsInOrder, columnId, columnName,
                     columnDbName, 'NVARCHAR(255)');
@@ -225,7 +494,11 @@ class SchemaService {
             break;
 
           case 'Model':
-            if (columnId != null) columnAttrObj = _attr(event, 'attr_obj') ?? '';
+            if (columnId != null && inColumns && !inSegment) {
+              columnAttrObj = _attr(event, 'attr_obj') ?? '';
+              columnModelObj = _attr(event, 'obj') ?? '';
+              columnModelComp = _attr(event, 'comp') ?? '-1';
+            }
             break;
 
           case 'Picture':
@@ -256,13 +529,13 @@ class SchemaService {
 
           case 'Mode':
             // Inside an Index, S marks a single/unique index.
-            if (indexId != null && _attr(event, 'val') == 'S') {
+            if (indexId != null && !inSegment && inIndexes && _attr(event, 'val') == 'S') {
               indexUnique = true;
             }
             break;
 
           case 'Primary':
-            if (indexId != null && _attr(event, 'val') == 'Y') {
+            if (indexId != null && !inSegment && inIndexes && _attr(event, 'val') == 'Y') {
               indexUnique = true;
             }
             break;
@@ -282,6 +555,12 @@ class SchemaService {
 
           case 'Columns':
             inColumns = false;
+            columnId = null;
+            break;
+
+          case 'Indexes':
+            inIndexes = false;
+            indexId = null;
             break;
 
           case 'Column':
@@ -292,12 +571,14 @@ class SchemaService {
                 columnId,
                 columnName,
                 columnDbName,
-                UnipaasTypeMapper.sqlType(
+                resolveFieldSqlType(
                   attrObj: columnAttrObj,
                   picture: columnPicture,
                   whole: columnWhole,
                   dec: columnDec,
                   size: columnSize,
+                  modelObj: columnModelObj,
+                  modelComp: columnModelComp,
                 ),
               );
               columnId = null;
@@ -324,14 +605,25 @@ class SchemaService {
                     columnIsn: columnsInOrder[raw.position - 1].id,
                     descending: raw.descending,
                   ));
+                } else {
+                  // Gene - Dec 4, 2026: Fall back to ISN lookup if segment position exceeds column list length.
+                  final byIsn = columnsByIsn['${raw.position}'];
+                  if (byIsn != null) {
+                    segments.add(IndexSegment(
+                      columnIsn: byIsn.id,
+                      descending: raw.descending,
+                    ));
+                  }
                 }
               }
-              indexesById[indexId] = SchemaIndex(
+              final builtIndex = SchemaIndex(
                 id: indexId,
                 name: indexName,
                 segments: segments,
                 unique: indexUnique,
               );
+              indexesById[indexId] = builtIndex;
+              indexesInOrder.add(builtIndex);
               indexId = null;
               indexUnique = false;
             }
@@ -508,17 +800,30 @@ class SchemaService {
   bool hasColumn(String key, String colIsn) =>
       getTable(key)?.columnsByIsn.containsKey(colIsn) ?? false;
 
+  // Gene - Dec 4, 2026: Resolve an index by ISN first, then 1-based position in DataSources order.
+  SchemaIndex? _findIndex(SchemaTable table, String indexId) {
+    if (indexId.isEmpty || indexId == '0') return null;
+    final direct = table.indexesById[indexId];
+    if (direct != null) return direct;
+    final pos = int.tryParse(indexId);
+    if (pos != null && pos >= 1 && pos <= table.indexesInOrder.length) {
+      return table.indexesInOrder[pos - 1];
+    }
+    return null;
+  }
+
   /// Whether reading [key] through [indexId] can match at most one row.
   bool isUniqueIndex(String key, String indexId) {
-    if (indexId.isEmpty) return false;
-    return getTable(key)?.indexesById[indexId]?.unique ?? false;
+    final table = getTable(key);
+    if (table == null) return false;
+    return _findIndex(table, indexId)?.unique ?? false;
   }
 
   /// Columns of the index a task uses to read its main source, in index order.
   List<OrderByTerm> getIndexOrder(String key, String indexId) {
     final table = getTable(key);
     if (table == null || indexId.isEmpty) return const [];
-    final index = table.indexesById[indexId];
+    final index = _findIndex(table, indexId);
     if (index == null) return const [];
 
     final tableName = getTableName(key);

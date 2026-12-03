@@ -32,6 +32,8 @@ class SqlGeneratorService {
     }
 
     final taskParamNames = targetTasks.expand((t) => t.parameters.map((p) => p.name)).toSet();
+    // Gene - Dec 4, 2026: Share declared variable tracking across global and per-task sections to prevent duplicate DECLAREs.
+    final declaredNames = <String>{};
 
     if (!injectValues) {
       _writeGlobalDeclarations(
@@ -40,6 +42,7 @@ class SqlGeneratorService {
         program: program,
         parameters: parameters,
         taskParamNames: taskParamNames,
+        declaredNames: declaredNames,
       );
     }
 
@@ -49,11 +52,24 @@ class SqlGeneratorService {
         task: task,
         paramMap: paramMap,
         injectValues: injectValues,
+        declaredNames: declaredNames,
         programNumber: programNumber,
       );
     }
 
     return buffer.toString().trimRight();
+  }
+
+  // Gene - Dec 4, 2026: Bracket each schema/table segment individually (e.g. dbo.dJobs -> [dbo].[dJobs]).
+  static String quoteTableName(String raw) {
+    if (raw.isEmpty) return '';
+    final parts = raw
+        .split('.')
+        .map((p) => p.trim().replaceAll('[', '').replaceAll(']', ''))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '[$raw]';
+    return parts.map((p) => '[$p]').join('.');
   }
 
   /// Task number in uniPaaS Studio's dotted form. Without a program number the
@@ -73,20 +89,31 @@ class SqlGeneratorService {
     required ParsedProgram program,
     required List<ProgramParameter> parameters,
     required Set<String> taskParamNames,
+    required Set<String> declaredNames,
   }) {
     // Only declare what the generated statements actually reference.
     final used = StringBuffer();
     for (final task in targetTasks) {
       for (final join in task.joins) {
+        if (join.conditionExpression.isNotEmpty) {
+          used.write(' ${join.conditionExpression}');
+        }
         for (final cond in join.conditions) {
           used.write(' ${cond.sourceExpression} ${cond.upperExpression}');
         }
       }
       for (final cond in task.whereConditions) {
-        used.write(' ${cond.valueExpression} ${cond.upperExpression}');
+        used.write(' ${cond.lhsExpression} ${cond.valueExpression} ${cond.upperExpression}');
       }
       for (final col in task.columns) {
         used.write(' ${col.initExpression}');
+      }
+      // Gene - Dec 4, 2026: Include task-level Range expressions and Update assignments/conditions in DECLARE scanning.
+      if (task.taskRangeExpression.isNotEmpty) {
+        used.write(' ${task.taskRangeExpression}');
+      }
+      for (final a in task.assignments) {
+        used.write(' ${a.expression} ${a.conditionExpression}');
       }
       used.write(' ${task.sqlWhereClause}');
       if (task.directSql != null) {
@@ -97,17 +124,22 @@ class SqlGeneratorService {
     }
     final usedText = used.toString();
 
-    final declared = <String>{};
     final declarations = <String>[];
     // Values an enclosing task feeds in are listed apart from the caller's own
     // parameters, because nobody fills them in by hand.
     final fromEnclosingTask = <String>[];
 
+    bool isReferenced(String varName) {
+      if (varName.isEmpty) return false;
+      return RegExp('@${RegExp.escape(varName)}(?![A-Za-z0-9_])').hasMatch(usedText);
+    }
+
     void consider(String name, String type, String value, {String note = ''}) {
       if (taskParamNames.contains(name)) return;
       final cleanName = name.replaceAll(' ', '_');
-      if (!usedText.contains('@$name') && !usedText.contains('@$cleanName')) return;
-      if (!declared.add(cleanName)) return;
+      // Gene - Dec 4, 2026: Match variable references at identifier boundaries so @id never falsely matches @id_2.
+      if (!isReferenced(name) && !isReferenced(cleanName)) return;
+      if (!declaredNames.add(cleanName)) return;
 
       final decl = 'DECLARE @$cleanName ${_mapToSqlType(type)} = $value;';
       if (note.isEmpty) {
@@ -156,6 +188,7 @@ class SqlGeneratorService {
     required ParsedTask task,
     required Map<String, ProgramParameter> paramMap,
     required bool injectValues,
+    required Set<String> declaredNames,
     String programNumber = '',
   }) {
     final kind = task.level > 0 ? 'child task' : 'main task';
@@ -168,7 +201,9 @@ class SqlGeneratorService {
 
     if (!injectValues && task.parameters.isNotEmpty) {
       for (final p in task.parameters) {
-        buffer.writeln('DECLARE @${p.name} ${_mapToSqlType(p.type)} = ${_formatSqlLiteral(p.currentValue, p.type)};');
+        final cleanName = p.name.replaceAll(' ', '_');
+        if (!declaredNames.add(cleanName)) continue;
+        buffer.writeln('DECLARE @$cleanName ${_mapToSqlType(p.type)} = ${_formatSqlLiteral(p.currentValue, p.type)};');
       }
     }
 
@@ -261,13 +296,20 @@ class SqlGeneratorService {
     if (statement.isNotEmpty) {
       if (injectValues && direct.inputArguments.isNotEmpty) {
         for (final arg in direct.inputArguments) {
-          final placeholder = ':${arg.index}';
-          final paramName = arg.expressionSyntax.replaceAll('@', '').trim();
-          final param = paramMap[paramName];
-          if (param != null && param.currentValue.isNotEmpty) {
-            final val = _formatSqlLiteral(param.currentValue, param.type);
-            statement = statement.replaceAll(RegExp('$placeholder(?![0-9])'), val);
+          final resolved = _resolveExpression(arg.expressionSyntax, paramMap, true).trim();
+          // Gene - Dec 4, 2026: Skip substitution if any parameter in the argument remains unresolved.
+          if (resolved.isEmpty || RegExp(r'@[A-Za-z_][A-Za-z0-9_]*').hasMatch(resolved)) {
+            continue;
           }
+          // Gene - Dec 4, 2026: Avoid double-quoting already single-quoted ':N' placeholders.
+          final quotedPlaceholder = RegExp("':${arg.index}(?![0-9])'");
+          if (quotedPlaceholder.hasMatch(statement)) {
+            final inner = (resolved.startsWith("'") && resolved.endsWith("'") && resolved.length >= 2)
+                ? "'${resolved.substring(1, resolved.length - 1)}'"
+                : "'${resolved.replaceAll("'", "''")}'";
+            statement = statement.replaceAll(quotedPlaceholder, inner);
+          }
+          statement = statement.replaceAll(RegExp('[:~]${arg.index}(?![0-9])'), resolved);
         }
       }
       buffer.writeln(statement.endsWith(';') ? statement : '$statement;');
@@ -282,18 +324,24 @@ class SqlGeneratorService {
       buffer.writeln('-- ----------------------------------------------------------------------------');
       for (final join in task.joins) {
         final target = join.targetTableName;
-        buffer.writeln('-- ${join.mode == "R" ? "Link Query" : "Link"} on [$target]');
-        final cols = task.columns.where((c) => c.tableObj == join.targetTableObj).toList();
+        final qualifier = target.contains('.') ? join.alias : target;
+        final fromClause = target.contains('.')
+            ? '${quoteTableName(target)} AS [$qualifier]'
+            : quoteTableName(target);
+        buffer.writeln('-- ${join.mode == "R" ? "Link Query" : "Link"} on ${quoteTableName(target)}');
+        // Gene - Dec 4, 2026: Filter secondary link columns by link alias so duplicate table links stay isolated.
+        final cols = task.columns.where((c) => c.tableName == join.alias).toList();
         if (cols.isNotEmpty) {
           buffer.writeln('SELECT');
           for (int i = 0; i < cols.length; i++) {
-            buffer.writeln('    [${cols[i].tableName}].[${cols[i].colName}] AS [${cols[i].alias}]${i == cols.length - 1 ? '' : ','}');
+            final colQualifier = target.contains('.') ? qualifier : cols[i].tableName;
+            buffer.writeln('    [$colQualifier].[${cols[i].colName}] AS [${cols[i].alias}]${i == cols.length - 1 ? '' : ','}');
           }
-          buffer.writeln('FROM [$target] WITH (NOLOCK)');
+          buffer.writeln('FROM $fromClause WITH (NOLOCK)');
           if (join.conditions.isNotEmpty) {
             for (int i = 0; i < join.conditions.length; i++) {
               final prefix = (i == 0) ? 'WHERE ' : '  AND ';
-              buffer.writeln(prefix + _renderJoinCondition(target, join.conditions[i], paramMap, injectValues));
+              buffer.writeln(prefix + _renderJoinCondition(qualifier, join.conditions[i], paramMap, injectValues));
             }
           }
           buffer.writeln(';\n');
@@ -314,16 +362,27 @@ class SqlGeneratorService {
     required bool injectValues,
   }) {
     final target = join.targetTableName;
-    buffer.writeln('-- Link Create into [$target]');
+    final quotedTarget = quoteTableName(target);
+    final qualifier = target.contains('.') ? join.alias : target;
+    final fromClause = target.contains('.')
+        ? '$quotedTarget AS [$qualifier]'
+        : quotedTarget;
+    buffer.writeln('-- Link Create into $quotedTarget');
 
     // Prefer values the task actually assigns; fall back to any init
     // expression carried on the selected column.
+    // Gene - Dec 4, 2026: Filter Link Create columns/assignments by link alias rather than tableObj.
     final values = <String, String>{};
-    for (final col in task.columns.where((c) => c.tableObj == join.targetTableObj)) {
+    for (final col in task.columns.where((c) => c.tableName == join.alias)) {
       if (col.initExpression.isNotEmpty) values[col.colName] = col.initExpression;
     }
-    for (final a in task.assignments.where((a) => a.tableObj == join.targetTableObj)) {
-      values[a.colName] = a.expression;
+    for (final a in task.assignments.where((a) => a.tableAlias == join.alias)) {
+      if (a.conditionExpression.isNotEmpty) {
+        final fallback = values[a.colName] ?? 'NULL';
+        values[a.colName] = 'CASE WHEN ${a.conditionExpression} THEN ${a.expression} ELSE $fallback END';
+      } else {
+        values[a.colName] = a.expression;
+      }
     }
     // A Link Create also seeds the record with its key values.
     for (final cond in join.conditions) {
@@ -340,10 +399,10 @@ class SqlGeneratorService {
     final guarded = join.conditions.isNotEmpty;
     if (guarded) {
       buffer.writeln('IF NOT EXISTS (');
-      buffer.writeln('    SELECT 1 FROM [$target] WITH (NOLOCK)');
+      buffer.writeln('    SELECT 1 FROM $fromClause WITH (NOLOCK)');
       for (int i = 0; i < join.conditions.length; i++) {
         final prefix = (i == 0) ? '    WHERE ' : '      AND ';
-        buffer.writeln(prefix + _renderJoinCondition(target, join.conditions[i], paramMap, injectValues));
+        buffer.writeln(prefix + _renderJoinCondition(qualifier, join.conditions[i], paramMap, injectValues));
       }
       buffer.writeln(')');
       buffer.writeln('BEGIN');
@@ -351,7 +410,7 @@ class SqlGeneratorService {
 
     final indent = guarded ? '    ' : '';
     final entries = values.entries.toList();
-    buffer.writeln('${indent}INSERT INTO [$target] (');
+    buffer.writeln('${indent}INSERT INTO $quotedTarget (');
     for (int i = 0; i < entries.length; i++) {
       buffer.writeln('$indent    [${entries[i].key}]${i == entries.length - 1 ? '' : ','}');
     }
@@ -379,34 +438,127 @@ class SqlGeneratorService {
     required bool injectValues,
   }) {
     final target = join.targetTableName;
-    final assignments = task.assignments.where((a) => a.tableObj == join.targetTableObj).toList();
+    final quotedTarget = quoteTableName(target);
+    final qualifier = target.contains('.') ? join.alias : target;
+    final fromClause = target.contains('.')
+        ? '$quotedTarget AS [$qualifier]'
+        : quotedTarget;
 
-    buffer.writeln('-- Link Write into [$target]');
+    // Gene - Dec 4, 2026: Filter by link alias, deduplicate SET columns, handle conditional Updates, and collect init values for Upsert.
+    final setExprByCol = <String, String>{};
+    for (final a in task.assignments.where((a) => a.tableAlias == join.alias)) {
+      final val = _resolveExpression(a.expression, paramMap, injectValues);
+      final rhs = a.incremental ? '[$qualifier].[${a.colName}] + $val' : val;
+      if (a.conditionExpression.isNotEmpty) {
+        final cond = _resolveExpression(a.conditionExpression, paramMap, injectValues);
+        final fallback = setExprByCol[a.colName] ?? '[$qualifier].[${a.colName}]';
+        setExprByCol[a.colName] = 'CASE WHEN $cond THEN $rhs ELSE $fallback END';
+      } else {
+        setExprByCol[a.colName] = rhs;
+      }
+    }
 
-    if (assignments.isEmpty) {
+    final insertValues = <String, String>{};
+    for (final col in task.columns.where((c) => c.tableName == join.alias)) {
+      if (col.initExpression.isNotEmpty) {
+        insertValues[col.colName] = col.initExpression;
+      }
+    }
+    for (final a in task.assignments.where((a) => a.tableAlias == join.alias)) {
+      if (a.conditionExpression.isNotEmpty) {
+        final fallback = insertValues[a.colName] ?? 'NULL';
+        insertValues[a.colName] = 'CASE WHEN ${a.conditionExpression} THEN ${a.expression} ELSE $fallback END';
+      } else {
+        insertValues[a.colName] = a.expression;
+      }
+    }
+    for (final cond in join.conditions) {
+      if (cond.operator == '=') {
+        insertValues.putIfAbsent(cond.targetColName, () => cond.sourceExpression);
+      }
+    }
+
+    buffer.writeln('-- Link Write into $quotedTarget');
+
+    if (setExprByCol.isEmpty && insertValues.isEmpty) {
       buffer.writeln('-- The task locates a record here but assigns no columns to it.');
       if (join.conditions.isNotEmpty) {
         buffer.writeln('-- Located by:');
         for (final cond in join.conditions) {
-          buffer.writeln('--   ${_renderJoinCondition(target, cond, paramMap, injectValues)}');
+          buffer.writeln('--   ${_renderJoinCondition(qualifier, cond, paramMap, injectValues)}');
         }
       }
       buffer.writeln();
       return;
     }
 
-    buffer.writeln('UPDATE [$target]');
-    for (int i = 0; i < assignments.length; i++) {
-      final a = assignments[i];
-      final value = _resolveExpression(a.expression, paramMap, injectValues);
-      final rhs = a.incremental ? '[$target].[${a.colName}] + $value' : value;
-      buffer.writeln('${i == 0 ? '   SET ' : '     , '}[${a.colName}] = $rhs');
+    void writeUpdateStmt(String indent) {
+      final entries = setExprByCol.entries.toList();
+      if (target.contains('.')) {
+        buffer.writeln('${indent}UPDATE [$qualifier]');
+      } else {
+        buffer.writeln('${indent}UPDATE $quotedTarget');
+      }
+      for (int i = 0; i < entries.length; i++) {
+        buffer.writeln('$indent${i == 0 ? '   SET ' : '     , '}[${entries[i].key}] = ${entries[i].value}');
+      }
+      if (target.contains('.')) {
+        buffer.writeln('$indent  FROM $fromClause');
+      }
+      for (int i = 0; i < join.conditions.length; i++) {
+        final prefix = (i == 0) ? '$indent WHERE ' : '$indent   AND ';
+        buffer.writeln(prefix + _renderJoinCondition(qualifier, join.conditions[i], paramMap, injectValues));
+      }
+      buffer.writeln('$indent;');
     }
-    for (int i = 0; i < join.conditions.length; i++) {
-      final prefix = (i == 0) ? ' WHERE ' : '   AND ';
-      buffer.writeln(prefix + _renderJoinCondition(target, join.conditions[i], paramMap, injectValues));
+
+    void writeInsertStmt(String indent) {
+      final entries = insertValues.entries.toList();
+      buffer.writeln('${indent}INSERT INTO $quotedTarget (');
+      for (int i = 0; i < entries.length; i++) {
+        buffer.writeln('$indent    [${entries[i].key}]${i == entries.length - 1 ? '' : ','}');
+      }
+      buffer.writeln('$indent) VALUES (');
+      for (int i = 0; i < entries.length; i++) {
+        final value = _resolveExpression(entries[i].value, paramMap, injectValues);
+        buffer.writeln('$indent    $value${i == entries.length - 1 ? '' : ','}');
+      }
+      buffer.writeln('$indent);');
     }
-    buffer.writeln(';\n');
+
+    if (join.conditions.isNotEmpty && setExprByCol.isNotEmpty && insertValues.isNotEmpty) {
+      buffer.writeln('IF EXISTS (');
+      buffer.writeln('    SELECT 1 FROM $fromClause WITH (NOLOCK)');
+      for (int i = 0; i < join.conditions.length; i++) {
+        final prefix = (i == 0) ? '    WHERE ' : '      AND ';
+        buffer.writeln(prefix + _renderJoinCondition(qualifier, join.conditions[i], paramMap, injectValues));
+      }
+      buffer.writeln(')');
+      buffer.writeln('BEGIN');
+      writeUpdateStmt('    ');
+      buffer.writeln('END');
+      buffer.writeln('ELSE');
+      buffer.writeln('BEGIN');
+      writeInsertStmt('    ');
+      buffer.writeln('END;\n');
+    } else if (join.conditions.isNotEmpty && setExprByCol.isEmpty && insertValues.isNotEmpty) {
+      buffer.writeln('IF NOT EXISTS (');
+      buffer.writeln('    SELECT 1 FROM $fromClause WITH (NOLOCK)');
+      for (int i = 0; i < join.conditions.length; i++) {
+        final prefix = (i == 0) ? '    WHERE ' : '      AND ';
+        buffer.writeln(prefix + _renderJoinCondition(qualifier, join.conditions[i], paramMap, injectValues));
+      }
+      buffer.writeln(')');
+      buffer.writeln('BEGIN');
+      writeInsertStmt('    ');
+      buffer.writeln('END;\n');
+    } else if (setExprByCol.isNotEmpty) {
+      writeUpdateStmt('');
+      buffer.writeln();
+    } else {
+      writeInsertStmt('');
+      buffer.writeln();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -471,37 +623,73 @@ class SqlGeneratorService {
 
     if (fromTable.isNotEmpty && fromTable != 'UnknownTable') {
       final aliasClause = fromAlias != fromTable && fromAlias.isNotEmpty ? ' AS [$fromAlias]' : '';
-      buffer.writeln('FROM [$fromTable]$aliasClause WITH (NOLOCK)');
+      buffer.writeln('FROM ${quoteTableName(fromTable)}$aliasClause WITH (NOLOCK)');
     }
+
+    // Gene - Dec 4, 2026: Track outer aliases so self-join OUTER APPLY subqueries use an unambiguous inner alias.
+    final outerAliases = <String>{
+      if (fromAlias.isNotEmpty) fromAlias,
+    };
 
     for (final join in joins) {
       if (join.needsTopOneApply) {
-        _writeTopOneApply(buffer, join, paramMap, injectValues);
+        _writeTopOneApply(buffer, join, paramMap, injectValues, outerAliases);
       } else {
         final aliasClause = join.needsAlias ? ' AS [${join.alias}]' : '';
-        buffer.writeln('${join.joinType} [${join.targetTableName}]$aliasClause WITH (NOLOCK)');
-        if (join.conditions.isEmpty) {
+        final resolvedLinkCond = join.conditionExpression.isNotEmpty
+            ? _resolveExpression(join.conditionExpression, paramMap, injectValues)
+            : '';
+        if (resolvedLinkCond.isNotEmpty && join.joinType == 'INNER JOIN') {
+          buffer.writeln('-- Conditional Link Inner Join: ($resolvedLinkCond)');
+        }
+        buffer.writeln('${join.joinType} ${quoteTableName(join.targetTableName)}$aliasClause WITH (NOLOCK)');
+        final onParts = <String>[
+          for (final c in join.conditions)
+            _renderJoinCondition(join.alias, c, paramMap, injectValues),
+          if (resolvedLinkCond.isNotEmpty) '($resolvedLinkCond)',
+        ];
+        if (onParts.isEmpty) {
           buffer.writeln('    ON 1 = 1');
         } else {
-          for (int i = 0; i < join.conditions.length; i++) {
+          for (int i = 0; i < onParts.length; i++) {
             final prefix = (i == 0) ? '    ON ' : '    AND ';
-            buffer.writeln(prefix + _renderJoinCondition(join.alias, join.conditions[i], paramMap, injectValues));
+            buffer.writeln(prefix + onParts[i]);
           }
         }
+      }
+      if (join.alias.isNotEmpty) outerAliases.add(join.alias);
+    }
+
+    // Gene - Dec 4, 2026: Exclude WHERE conditions belonging to omitted/non-SQL sources and emit them as trailing notes.
+    final activeWheres = <WhereCondition>[];
+    final omittedWheres = <WhereCondition>[];
+    for (final cond in wheres) {
+      if (cond.tableName.isNotEmpty && !inScope.contains(cond.tableName)) {
+        omittedWheres.add(cond);
+      } else {
+        activeWheres.add(cond);
       }
     }
 
     final whereLines = <String>[
-      for (final cond in wheres)
-        _renderCondition(
-          '[${cond.tableName}].[${cond.colName}]',
-          cond.operator,
-          cond.valueExpression,
-          cond.upperExpression,
-          paramMap,
-          injectValues,
-        ),
+      for (final cond in activeWheres)
+        if (cond.isRawExpression)
+          _resolveExpression(cond.valueExpression, paramMap, injectValues)
+        else
+          _renderCondition(
+            cond.lhsExpression.isNotEmpty
+                ? _resolveExpression(cond.lhsExpression, paramMap, injectValues)
+                : '[${cond.tableName}].[${cond.colName}]',
+            cond.operator,
+            cond.valueExpression,
+            cond.upperExpression,
+            paramMap,
+            injectValues,
+          ),
     ];
+    if (task.taskRangeExpression.isNotEmpty) {
+      whereLines.add('(${_resolveExpression(task.taskRangeExpression, paramMap, injectValues)})');
+    }
     if (task.sqlWhereClause.isNotEmpty) {
       whereLines.add('(${_resolveExpression(task.sqlWhereClause, paramMap, injectValues)})');
     }
@@ -510,8 +698,9 @@ class SqlGeneratorService {
       buffer.writeln((i == 0 ? 'WHERE ' : '  AND ') + whereLines[i]);
     }
 
-    if (task.orderBy.isNotEmpty) {
-      final terms = task.orderBy
+    final activeOrderBy = task.orderBy.where((t) => inScope.contains(t.tableName)).toList();
+    if (activeOrderBy.isNotEmpty) {
+      final terms = activeOrderBy
           .map((t) => '[${t.tableName}].[${t.colName}]${t.descending ? ' DESC' : ''}')
           .join(', ');
       buffer.writeln('ORDER BY $terms');
@@ -520,10 +709,39 @@ class SqlGeneratorService {
     buffer.writeln(';');
 
     for (final join in nonSqlLinks) {
-      buffer.writeln('-- Link to [${join.targetTableName}] omitted: it lives on a non-SQL connection.');
+      buffer.writeln('-- Link to ${quoteTableName(join.targetTableName)} omitted: it lives on a non-SQL connection.');
     }
     for (final join in writeLinks) {
-      buffer.writeln('-- Note: this task also writes to [${join.targetTableName}] (Link ${join.mode == 'A' ? 'Create' : 'Write'}).');
+      buffer.writeln('-- Note: this task also writes to ${quoteTableName(join.targetTableName)} (Link ${join.mode == 'A' ? 'Create' : 'Write'}).');
+    }
+    for (final cond in omittedWheres) {
+      final rendered = cond.isRawExpression
+          ? _resolveExpression(cond.valueExpression, paramMap, injectValues)
+          : _renderCondition(
+              cond.lhsExpression.isNotEmpty
+                  ? _resolveExpression(cond.lhsExpression, paramMap, injectValues)
+                  : '[${cond.tableName}].[${cond.colName}]',
+              cond.operator,
+              cond.valueExpression,
+              cond.upperExpression,
+              paramMap,
+              injectValues,
+            );
+      buffer.writeln('-- Filter on [${cond.tableName}] omitted (non-SQL or out-of-scope source): $rendered');
+    }
+    if (task.locateConditions.isNotEmpty) {
+      buffer.writeln('-- Initial cursor Locate (positions cursor in uniPaaS, does not filter rows):');
+      for (final cond in task.locateConditions) {
+        final rendered = _renderCondition(
+          '[${cond.tableName}].[${cond.colName}]',
+          cond.operator,
+          cond.valueExpression,
+          cond.upperExpression,
+          paramMap,
+          injectValues,
+        );
+        buffer.writeln('--   $rendered');
+      }
     }
     buffer.writeln();
   }
@@ -536,23 +754,40 @@ class SqlGeneratorService {
     TableJoin join,
     Map<String, ProgramParameter> paramMap,
     bool injectValues,
+    Set<String> outerAliases,
   ) {
     final reason = join.conditions.isEmpty
         ? 'unconditioned, so uniPaaS reads the first record of index "${join.indexId}"'
         : 'index "${join.indexId}" does not identify a single row';
+    // Gene - Dec 4, 2026: Use inner [_lnk] alias whenever the table name is already in outer scope or multipart.
+    final shortName = join.targetTableName.split('.').last;
+    final needsInnerAlias = outerAliases.contains(join.targetTableName) ||
+        outerAliases.contains(shortName) ||
+        join.targetTableName.contains('.');
+    final innerAlias = needsInnerAlias ? '_lnk' : join.targetTableName;
+    final fromClause = needsInnerAlias
+        ? '${quoteTableName(join.targetTableName)} AS [_lnk] WITH (NOLOCK)'
+        : '${quoteTableName(join.targetTableName)} WITH (NOLOCK)';
+
     buffer.writeln('-- Link Query: $reason');
     buffer.writeln('OUTER APPLY (');
     buffer.writeln('    SELECT TOP 1 *');
-    buffer.writeln('    FROM [${join.targetTableName}] WITH (NOLOCK)');
-    for (int i = 0; i < join.conditions.length; i++) {
+    buffer.writeln('    FROM $fromClause');
+    final applyConditions = <String>[
+      for (final cond in join.conditions)
+        _renderJoinCondition(innerAlias, cond, paramMap, injectValues),
+      if (join.conditionExpression.isNotEmpty)
+        '(${_resolveExpression(join.conditionExpression, paramMap, injectValues)})',
+    ];
+    for (int i = 0; i < applyConditions.length; i++) {
       final prefix = (i == 0) ? '    WHERE ' : '      AND ';
-      buffer.writeln(prefix + _renderJoinCondition(join.targetTableName, join.conditions[i], paramMap, injectValues));
+      buffer.writeln(prefix + applyConditions[i]);
     }
     if (join.indexOrder.isNotEmpty) {
       // Without an order "first record" would be arbitrary.
       // A descending link reads the index backwards, flipping each segment.
       final terms = join.indexOrder
-          .map((t) => '[${join.targetTableName}].[${t.colName}]'
+          .map((t) => '[$innerAlias].[${t.colName}]'
               '${t.descending != join.descending ? ' DESC' : ''}')
           .join(', ');
       buffer.writeln('    ORDER BY $terms');
@@ -616,9 +851,230 @@ class SqlGeneratorService {
     final low = _resolveExpression(lower, paramMap, injectValues);
     if (operator == 'BETWEEN') {
       final high = _resolveExpression(upper, paramMap, injectValues);
+      // Gene - Dec 4, 2026: Handle CndRange and NULL bounds cleanly inside BETWEEN ranges.
+      final lowCnd = _parseCndRange(low);
+      final highCnd = _parseCndRange(high);
+      final lowIsNull = low.trim().toUpperCase() == 'NULL';
+      final highIsNull = high.trim().toUpperCase() == 'NULL';
+      if (lowCnd != null || highCnd != null) {
+        if (lowIsNull && highCnd != null) {
+          return '($lhs IS NULL OR ${_renderSingleCondition(lhs, '<=', high)})';
+        }
+        if (highIsNull && lowCnd != null) {
+          return _renderSingleCondition(lhs, '>=', low);
+        }
+        return '${_renderSingleCondition(lhs, '>=', low)} AND ${_renderSingleCondition(lhs, '<=', high)}';
+      }
+      if (lowIsNull && highIsNull) return '$lhs IS NULL';
+      if (lowIsNull) return '($lhs IS NULL OR $lhs <= $high)';
+      if (highIsNull) return '$lhs >= $low';
       return '$lhs BETWEEN $low AND $high';
     }
-    return '$lhs $operator $low';
+    return _renderSingleCondition(lhs, operator, low);
+  }
+
+  // Gene - Dec 4, 2026: Expand CndRange(cond, val) into (NOT (cond) OR lhs op val) or render atomic comparisons.
+  String _renderSingleCondition(String lhs, String operator, String value) {
+    final cnd = _parseCndRange(value);
+    if (cnd != null) {
+      final condBool = _looksBooleanPredicate(cnd.$1) ? cnd.$1 : '${cnd.$1} = 1';
+      return '(NOT ($condBool) OR ${_renderAtomicComparison(lhs, operator, cnd.$2)})';
+    }
+    return _renderAtomicComparison(lhs, operator, value);
+  }
+
+  // Gene - Dec 4, 2026: Render NULL equality as IS NULL and UniPaaS */? wildcard equality as SQL LIKE.
+  String _renderAtomicComparison(String lhs, String operator, String value) {
+    if (operator == '=') {
+      if (value.trim().toUpperCase() == 'NULL') {
+        return '$lhs IS NULL';
+      }
+      final wildcardExpr = _convertWildcardEqualityToLike(value);
+      if (wildcardExpr != null) {
+        return '$lhs LIKE $wildcardExpr';
+      }
+    }
+    return '$lhs $operator $value';
+  }
+
+  // Gene - Dec 4, 2026: Extract (condition, value) from CndRange(cond, val) at top-level parentheses.
+  static (String, String)? _parseCndRange(String expr) {
+    final trimmed = expr.trim();
+    final prefixMatch = RegExp(r'^CndRange\s*\(', caseSensitive: false).firstMatch(trimmed);
+    if (prefixMatch == null) return null;
+    final openIdx = prefixMatch.end - 1;
+    var depth = 0;
+    var i = openIdx;
+    var commaIdx = -1;
+    while (i < trimmed.length) {
+      final ch = trimmed[i];
+      if (ch == "'") {
+        i = _endOfStringLiteral(trimmed, i);
+        continue;
+      }
+      if (ch == '[') {
+        i = _endOfBracketIdentifier(trimmed, i);
+        continue;
+      }
+      if (ch == '(') {
+        depth++;
+      } else if (ch == ')') {
+        depth--;
+        if (depth == 0) {
+          if (i != trimmed.length - 1 || commaIdx == -1) return null;
+          final cond = trimmed.substring(openIdx + 1, commaIdx).trim();
+          final val = trimmed.substring(commaIdx + 1, i).trim();
+          if (cond.isEmpty || val.isEmpty) return null;
+          return (cond, val);
+        }
+      } else if (ch == ',' && depth == 1) {
+        if (commaIdx != -1) return null;
+        commaIdx = i;
+      }
+      i++;
+    }
+    return null;
+  }
+
+  // Gene - Dec 4, 2026: Detect whether an expression already contains a top-level boolean predicate.
+  static bool _looksBooleanPredicate(String expr) {
+    final trimmed = expr.trim();
+    if (trimmed.isEmpty) return false;
+    var depth = 0;
+    var i = 0;
+    while (i < trimmed.length) {
+      final ch = trimmed[i];
+      if (ch == "'") {
+        i = _endOfStringLiteral(trimmed, i);
+        continue;
+      }
+      if (ch == '[') {
+        i = _endOfBracketIdentifier(trimmed, i);
+        continue;
+      }
+      if (ch == '(') {
+        depth++;
+        i++;
+        continue;
+      }
+      if (ch == ')') {
+        if (depth > 0) depth--;
+        i++;
+        continue;
+      }
+      if (depth == 0) {
+        if (ch == '=' || ch == '<' || ch == '>') return true;
+        if (ch == '!' && i + 1 < trimmed.length && trimmed[i + 1] == '=') return true;
+        if (RegExp(r'[A-Za-z_]').hasMatch(ch)) {
+          var j = i;
+          while (j < trimmed.length && RegExp(r'[A-Za-z0-9_]').hasMatch(trimmed[j])) {
+            j++;
+          }
+          final upper = trimmed.substring(i, j).toUpperCase();
+          if (upper == 'AND' ||
+              upper == 'OR' ||
+              upper == 'NOT' ||
+              upper == 'IS' ||
+              upper == 'LIKE' ||
+              upper == 'BETWEEN' ||
+              upper == 'IN') {
+            return true;
+          }
+          i = j;
+          continue;
+        }
+      }
+      i++;
+    }
+    return false;
+  }
+
+  // Gene - Dec 4, 2026: Convert UniPaaS * / ? wildcards inside string literals or + concatenations to SQL LIKE patterns.
+  static String? _convertWildcardEqualityToLike(String expr) {
+    final trimmed = expr.trim();
+    if (trimmed.isEmpty) return null;
+
+    var hasWildcard = false;
+    final out = StringBuffer();
+    var depth = 0;
+    var i = 0;
+    while (i < trimmed.length) {
+      final ch = trimmed[i];
+      if (ch == "'") {
+        final end = _endOfStringLiteral(trimmed, i);
+        final literal = trimmed.substring(i, end);
+        if (depth == 0) {
+          final converted = _convertWildcardLiteral(literal);
+          if (converted != null) {
+            hasWildcard = true;
+            out.write(converted);
+          } else {
+            out.write(literal);
+          }
+        } else {
+          out.write(literal);
+        }
+        i = end;
+        continue;
+      }
+      if (ch == '[') {
+        final end = _endOfBracketIdentifier(trimmed, i);
+        out.write(trimmed.substring(i, end));
+        i = end;
+        continue;
+      }
+      if (ch == '(') {
+        depth++;
+      } else if (ch == ')' && depth > 0) {
+        depth--;
+      }
+      out.write(ch);
+      i++;
+    }
+    return hasWildcard ? out.toString() : null;
+  }
+
+  static String? _convertWildcardLiteral(String literal) {
+    if (literal.length < 2) return null;
+    final body = literal.substring(1, literal.length - 1);
+    final sb = StringBuffer("'");
+    var found = false;
+    var i = 0;
+    while (i < body.length) {
+      final ch = body[i];
+      if (ch == '\\' && i + 1 < body.length && (body[i + 1] == '*' || body[i + 1] == '?')) {
+        sb.write(body[i + 1]);
+        i += 2;
+        continue;
+      }
+      if (ch == '*') {
+        sb.write('%');
+        found = true;
+      } else if (ch == '?') {
+        sb.write('_');
+        found = true;
+      } else {
+        sb.write(ch);
+      }
+      i++;
+    }
+    sb.write("'");
+    return found ? sb.toString() : null;
+  }
+
+  static int _endOfBracketIdentifier(String s, int start) {
+    var i = start + 1;
+    while (i < s.length) {
+      if (s[i] == ']') {
+        if (i + 1 < s.length && s[i + 1] == ']') {
+          i += 2;
+          continue;
+        }
+        return i + 1;
+      }
+      i++;
+    }
+    return s.length;
   }
 
   // ---------------------------------------------------------------------------

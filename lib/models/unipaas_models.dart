@@ -219,6 +219,8 @@ class SchemaTable {
   final Map<String, SchemaColumn> columnsByIsn;
   final List<SchemaColumn> columnsInOrder;
   final Map<String, SchemaIndex> indexesById;
+  // Gene - Dec 4, 2026: Preserve positional index order so 1-based fallback lookups work when index IDs are non-sequential.
+  final List<SchemaIndex> indexesInOrder;
 
   SchemaTable({
     required this.id,
@@ -229,6 +231,7 @@ class SchemaTable {
     required this.columnsByIsn,
     required this.columnsInOrder,
     required this.indexesById,
+    this.indexesInOrder = const [],
   });
 
   /// DataSources.xml refers to columns by 1-based position inside index
@@ -267,6 +270,9 @@ class SelectedColumn {
 }
 
 class JoinCondition {
+  // Gene - Dec 4, 2026: Shared pattern to detect conditional CndRange expressions that do not guarantee a bound equality segment.
+  static final RegExp _cndRangePattern = RegExp(r'\bCndRange\s*\(', caseSensitive: false);
+
   final String targetColName;
   final String sourceExpression;
 
@@ -283,6 +289,10 @@ class JoinCondition {
     this.operator = '=',
     this.upperExpression = '',
   });
+
+  // Gene - Dec 4, 2026: True when either bound uses CndRange(), meaning the key segment may be skipped at runtime.
+  bool get isConditionalRange =>
+      _cndRangePattern.hasMatch(sourceExpression) || _cndRangePattern.hasMatch(upperExpression);
 }
 
 class TableJoin {
@@ -312,6 +322,12 @@ class TableJoin {
 
   final bool isSqlSource;
 
+  // Gene - Dec 4, 2026: Optional runtime condition expression (<Condition Exp="..."/>) on the LNK line.
+  final String conditionExpression;
+
+  // Gene - Dec 4, 2026: Optional Success Indication virtual FieldID (LNK/@FieldID) recording whether the link matched a row.
+  final String returnFieldId;
+
   TableJoin({
     required this.joinType,
     required this.targetTableObj,
@@ -324,6 +340,8 @@ class TableJoin {
     this.indexOrder = const [],
     this.descending = false,
     this.isSqlSource = true,
+    this.conditionExpression = '',
+    this.returnFieldId = '',
   }) : alias = alias ?? targetTableName;
 
   /// True when the alias differs from the table name and must be spelled out.
@@ -331,8 +349,15 @@ class TableJoin {
 
   /// The link matches at most one row only if it reads a unique index and
   /// binds every segment of it.
-  bool get matchesAtMostOneRow =>
-      indexIsUnique && indexOrder.isNotEmpty && conditions.length >= indexOrder.length;
+  bool get matchesAtMostOneRow {
+    // Gene - Dec 4, 2026: Require strict non-conditional equality on every unique index segment so partial or CndRange links use TOP 1.
+    if (!indexIsUnique || indexOrder.isEmpty) return false;
+    final boundEqCols = conditions
+        .where((c) => c.operator == '=' && !c.isConditionalRange)
+        .map((c) => c.targetColName.toLowerCase())
+        .toSet();
+    return indexOrder.every((term) => boundEqCols.contains(term.colName.toLowerCase()));
+  }
 
   bool get isWrite => mode == 'W' || mode == 'A';
 
@@ -340,7 +365,8 @@ class TableJoin {
   /// guaranteed to match at most one row that is exactly a LEFT JOIN;
   /// otherwise a plain join would multiply rows and it needs
   /// OUTER APPLY (SELECT TOP 1 ...).
-  bool get needsTopOneApply => mode == 'R' && !matchesAtMostOneRow;
+  // Gene - Dec 4, 2026: Include Link Validate (Mode="V") alongside Link Query (Mode="R") for single-row TOP 1 semantics.
+  bool get needsTopOneApply => (mode == 'R' || mode == 'V') && !matchesAtMostOneRow;
 }
 
 class WhereCondition {
@@ -356,6 +382,12 @@ class WhereCondition {
   /// Range, so the generated SQL can say where they came from.
   final String origin;
 
+  // Gene - Dec 4, 2026: True when valueExpression is already a standalone boolean T-SQL predicate.
+  final bool isRawExpression;
+
+  // Gene - Dec 4, 2026: Optional computed SQL LHS expression (used for virtual column ranges with CndRange/BETWEEN/LIKE).
+  final String lhsExpression;
+
   WhereCondition({
     required this.tableName,
     required this.colName,
@@ -363,6 +395,8 @@ class WhereCondition {
     required this.valueExpression,
     this.upperExpression = '',
     this.origin = 'Range',
+    this.isRawExpression = false,
+    this.lhsExpression = '',
   });
 }
 
@@ -378,6 +412,9 @@ class ColumnAssignment {
   /// `Incremental` updates add to the current value instead of replacing it.
   final bool incremental;
 
+  // Gene - Dec 4, 2026: Optional Update condition expression (<Condition Exp="..."/>) for conditional SET assignments.
+  final String conditionExpression;
+
   ColumnAssignment({
     required this.fieldId,
     required this.tableObj,
@@ -386,6 +423,7 @@ class ColumnAssignment {
     required this.colName,
     required this.expression,
     this.incremental = false,
+    this.conditionExpression = '',
   });
 }
 
@@ -498,6 +536,12 @@ class ParsedTask {
   /// Direct SQL metadata if this task executes raw SQL.
   final DirectSqlInfo? directSql;
 
+  // Gene - Dec 4, 2026: Task-level Range expression from <Information><Range Exp="..."/>.
+  final String taskRangeExpression;
+
+  // Gene - Dec 4, 2026: Main-source Locate conditions (cursor positioning in uniPaaS, emitted as comments rather than WHERE).
+  final List<WhereCondition> locateConditions;
+
   ParsedTask({
     required this.taskId,
     this.taskIsn = '1',
@@ -521,6 +565,8 @@ class ParsedTask {
     this.dataSource = '',
     this.mainSourceIsSql = true,
     this.directSql,
+    this.taskRangeExpression = '',
+    this.locateConditions = const [],
   }) : mainTableAlias = mainTableAlias ?? mainTableName;
 
   bool get isChild => level > 0 || (parentTaskId != null && parentTaskId!.isNotEmpty);
