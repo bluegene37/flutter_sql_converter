@@ -11,20 +11,24 @@ import 'package:flutter_sql_converter/services/xml_parser_service.dart';
 
 void main() {
   test('every program parses and generates SQL', () async {
-    final dir = Directory('source');
+    // Gene - Dec 4, 2026: Allow running the smoke test against an external UniPaaS source directory via UNIPAAS_SOURCE_DIR.
+    final sourcePath = Platform.environment['UNIPAAS_SOURCE_DIR'] ?? 'source';
+    final dir = Directory(sourcePath);
     if (!dir.existsSync()) {
       // ignore: avoid_print
-      print('No source/ directory; skipping corpus smoke test.');
+      print('No $sourcePath directory; skipping corpus smoke test.');
       return;
     }
 
     final schema = SchemaService();
-    await schema.loadDataSourcesXml('source/DataSources.xml');
-    final comps = File('source/Comps.xml');
-    if (comps.existsSync()) schema.loadComponentsXml(comps.readAsStringSync());
+    await schema.loadDataSourcesXml('$sourcePath/DataSources.xml');
+    final comps = File('$sourcePath/Comps.xml');
+    if (comps.existsSync()) {
+      await schema.loadComponentsXmlFile(comps.path);
+    }
 
     final parser = XmlParserService(schema);
-    final mainProgram = File('source/Prg_1.xml');
+    final mainProgram = File('$sourcePath/Prg_1.xml');
     if (mainProgram.existsSync()) {
       parser.parseMainProgramGlobals(mainProgram.readAsStringSync());
     }
@@ -60,7 +64,10 @@ void main() {
         for (final task in program.allTasksFlattened) {
           tasks++;
           if (task.hasDataSource) tasksWithSource++;
-          if (task.whereConditions.isNotEmpty || task.sqlWhereClause.isNotEmpty) {
+          if (task.whereConditions.isNotEmpty ||
+              task.sqlWhereClause.isNotEmpty ||
+              task.taskRangeExpression.isNotEmpty ||
+              task.magicSqlWhere.isNotEmpty) {
             tasksWithWhere++;
           }
           for (final join in task.joins) {

@@ -823,6 +823,9 @@ class _MainViewState extends State<MainView> {
           if (task.taskRangeExpression.isNotEmpty) {
             usedExpressions.add(task.taskRangeExpression.toLowerCase());
           }
+          if (task.magicSqlWhere.isNotEmpty) {
+            usedExpressions.add(task.magicSqlWhere.toLowerCase());
+          }
           for (final a in task.assignments) {
             usedExpressions.add(a.expression.toLowerCase());
             if (a.conditionExpression.isNotEmpty) {

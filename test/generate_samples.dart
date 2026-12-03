@@ -16,24 +16,31 @@ const _defaultPrograms = ['9408', '1054', '1022', '1003'];
 
 void main() {
   test('generate SQL samples', () async {
-    final sourceDir = Directory('source');
+    // Gene - Dec 4, 2026: Allow specifying external UniPaaS source directory via UNIPAAS_SOURCE_DIR env var.
+    final sourcePath = Platform.environment['UNIPAAS_SOURCE_DIR'] ?? 'source';
+    final sourceDir = Directory(sourcePath);
     if (!sourceDir.existsSync()) {
       // ignore: avoid_print
-      print('No source/ directory; skipping.');
+      print('No $sourcePath directory; skipping.');
       return;
     }
 
     final schema = SchemaService();
     final started = DateTime.now();
-    await schema.loadDataSourcesXml('source/DataSources.xml');
-    final comps = File('source/Comps.xml');
-    if (comps.existsSync()) schema.loadComponentsXml(comps.readAsStringSync());
+    await schema.loadDataSourcesXml('$sourcePath/DataSources.xml');
+    final comps = File('$sourcePath/Comps.xml');
+    if (comps.existsSync()) {
+      await schema.loadComponentsXmlFile(comps.path);
+    }
     // ignore: avoid_print
     print('Loaded ${schema.tables.length} data objects in '
         '${DateTime.now().difference(started).inMilliseconds}ms');
 
     final parser = XmlParserService(schema);
-    parser.parseMainProgramGlobals(File('source/Prg_1.xml').readAsStringSync());
+    final mainPrg = File('$sourcePath/Prg_1.xml');
+    if (mainPrg.existsSync()) {
+      parser.parseMainProgramGlobals(mainPrg.readAsStringSync());
+    }
     // ignore: avoid_print
     print('Main Program globals: ${parser.mainProgramGlobals.length}');
 
@@ -45,7 +52,8 @@ void main() {
         : Platform.environment['SAMPLE_PROGRAMS']!.split(',');
 
     for (final id in ids) {
-      final path = 'source/Prg_${id.trim()}.xml';
+      final trimmedId = id.trim();
+      final path = '$sourcePath/Prg_$trimmedId.xml';
       final file = File(path);
       if (!file.existsSync()) {
         // ignore: avoid_print
@@ -64,7 +72,7 @@ void main() {
         program: program,
         parameters: program.extractedParameters,
       );
-      File('${outDir.path}/Prg_$id.sql').writeAsStringSync(sql);
+      File('${outDir.path}/Prg_$trimmedId.sql').writeAsStringSync(sql);
 
       // ignore: avoid_print
       print('\n${'=' * 78}\n$path  ->  ${program.name}\n${'=' * 78}\n$sql');

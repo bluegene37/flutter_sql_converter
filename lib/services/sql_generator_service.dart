@@ -108,9 +108,12 @@ class SqlGeneratorService {
       for (final col in task.columns) {
         used.write(' ${col.initExpression}');
       }
-      // Gene - Dec 4, 2026: Include task-level Range expressions and Update assignments/conditions in DECLARE scanning.
+      // Gene - Dec 4, 2026: Include task-level Range/MAGIC_SQL expressions and Update assignments/conditions in DECLARE scanning.
       if (task.taskRangeExpression.isNotEmpty) {
         used.write(' ${task.taskRangeExpression}');
+      }
+      if (task.magicSqlWhere.isNotEmpty) {
+        used.write(' ${task.magicSqlWhere}');
       }
       for (final a in task.assignments) {
         used.write(' ${a.expression} ${a.conditionExpression}');
@@ -689,6 +692,10 @@ class SqlGeneratorService {
     ];
     if (task.taskRangeExpression.isNotEmpty) {
       whereLines.add('(${_resolveExpression(task.taskRangeExpression, paramMap, injectValues)})');
+    }
+    // Gene - Dec 4, 2026: Include task-level MAGIC_SQL predicate in WHERE.
+    if (task.magicSqlWhere.isNotEmpty) {
+      whereLines.add('(${_resolveExpression(task.magicSqlWhere, paramMap, injectValues)})');
     }
     if (task.sqlWhereClause.isNotEmpty) {
       whereLines.add('(${_resolveExpression(task.sqlWhereClause, paramMap, injectValues)})');

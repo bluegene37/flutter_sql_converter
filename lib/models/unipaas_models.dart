@@ -144,10 +144,14 @@ class UnipaasTypeMapper {
         if (whole > 9) return 'BIGINT';
         return 'INT';
       case 'FIELD_ALPHA':
+        // Gene - Dec 4, 2026: Prefer explicit byte/char Size when present, else sum multi-segment picture lengths.
+        var len = size > 0 ? size : _pictureCharLength(picture);
+        if (len <= 0) len = 255;
+        return len > 4000 ? 'NVARCHAR(MAX)' : 'NVARCHAR($len)';
       case 'FIELD_UNICODE':
-        // A picture such as "U10" is a unicode field of length 10.
-        final digits = RegExp(r'(\d+)').firstMatch(picture)?.group(1);
-        var len = digits != null ? int.parse(digits) : (size > 0 ? size : 255);
+        // Gene - Dec 4, 2026: UniPaaS stores UTF-16 byte count in <Size> for FIELD_UNICODE (e.g. 64 -> 32 chars).
+        final picLen = _pictureCharLength(picture);
+        var len = size > 0 ? (size >= 2 ? size ~/ 2 : size) : picLen;
         if (len <= 0) len = 255;
         return len > 4000 ? 'NVARCHAR(MAX)' : 'NVARCHAR($len)';
       case 'FIELD_DATE':
@@ -159,13 +163,27 @@ class UnipaasTypeMapper {
       case 'FIELD_BLOB':
         return 'NVARCHAR(MAX)';
       default:
-        final digits = RegExp(r'(\d+)').firstMatch(picture)?.group(1);
-        if (digits != null) {
-          final len = int.parse(digits);
+        final len = _pictureCharLength(picture);
+        if (len > 0) {
           return len > 4000 ? 'NVARCHAR(MAX)' : 'NVARCHAR($len)';
         }
         return 'NVARCHAR(255)';
     }
+  }
+
+  // Gene - Dec 4, 2026: Sum directive counts across multi-segment UniPaaS pictures (e.g. U8-U4-U4-U4-U12 -> 32, UX14 -> 15).
+  static int _pictureCharLength(String picture) {
+    final trimmed = picture.trim();
+    if (trimmed.isEmpty) return 0;
+    final pure = int.tryParse(trimmed);
+    if (pure != null) return pure;
+
+    var total = 0;
+    for (final m in RegExp(r'[A-Za-z#](\d+)?').allMatches(trimmed)) {
+      final count = m.group(1);
+      total += count != null ? int.parse(count) : 1;
+    }
+    return total;
   }
 }
 
@@ -175,12 +193,15 @@ class SchemaColumn {
   final String name; // logical/model name
   final String dbColumnName; // physical name used in SQL
   final String sqlType;
+  // Gene - Dec 4, 2026: Track column nullability from NullAllowed / _FieldPhysical/@allowed_null.
+  final bool allowsNull;
 
   SchemaColumn({
     required this.id,
     required this.name,
     required this.dbColumnName,
     this.sqlType = 'NVARCHAR(255)',
+    this.allowsNull = false,
   });
 }
 
@@ -542,6 +563,9 @@ class ParsedTask {
   // Gene - Dec 4, 2026: Main-source Locate conditions (cursor positioning in uniPaaS, emitted as comments rather than WHERE).
   final List<WhereCondition> locateConditions;
 
+  // Gene - Dec 4, 2026: Task-level <MAGIC_SQL val="N"/> expression filter.
+  final String magicSqlWhere;
+
   ParsedTask({
     required this.taskId,
     this.taskIsn = '1',
@@ -567,6 +591,7 @@ class ParsedTask {
     this.directSql,
     this.taskRangeExpression = '',
     this.locateConditions = const [],
+    this.magicSqlWhere = '',
   }) : mainTableAlias = mainTableAlias ?? mainTableName;
 
   bool get isChild => level > 0 || (parentTaskId != null && parentTaskId!.isNotEmpty);

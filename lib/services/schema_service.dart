@@ -228,7 +228,8 @@ class SchemaService {
             break;
 
           case 'Model':
-            if (modelId != null && inFieldProps) {
+            // Gene - Dec 4, 2026: Only inspect direct field PropertyList (propDepth == 1), ignoring nested GuiDisplay controls.
+            if (modelId != null && propDepth == 1 && inFieldProps) {
               final ao = _attr(event, 'attr_obj');
               if (ao != null && ao.isNotEmpty) attrObj = ao;
               final po = _attr(event, 'obj');
@@ -252,25 +253,25 @@ class SchemaService {
             break;
 
           case 'Picture':
-            if (modelId != null && inFieldProps) {
+            if (modelId != null && propDepth == 1 && inFieldProps) {
               picture = _attr(event, 'valUnicode') ?? _attr(event, 'val') ?? picture;
             }
             break;
 
           case '_Whole':
-            if (modelId != null && inFieldProps) {
+            if (modelId != null && propDepth == 1 && inFieldProps) {
               whole = int.tryParse(_attr(event, 'val') ?? '') ?? whole;
             }
             break;
 
           case '_Dec':
-            if (modelId != null && inFieldProps) {
+            if (modelId != null && propDepth == 1 && inFieldProps) {
               dec = int.tryParse(_attr(event, 'val') ?? '') ?? dec;
             }
             break;
 
           case 'Size':
-            if (modelId != null && inFieldProps) {
+            if (modelId != null && propDepth == 1 && inFieldProps) {
               size = int.tryParse(_attr(event, 'val') ?? '') ?? size;
             }
             break;
@@ -390,9 +391,10 @@ class SchemaService {
     int columnWhole = 0;
     int columnDec = 0;
     int columnSize = 0;
-    // Gene - Dec 4, 2026: Capture column model inheritance reference (comp/obj).
+    // Gene - Dec 4, 2026: Capture column model inheritance reference (comp/obj) and nullability.
     String columnModelObj = '';
     String columnModelComp = '-1';
+    bool columnAllowsNull = false;
 
     String? indexId;
     String indexName = '';
@@ -405,8 +407,17 @@ class SchemaService {
     // `<Segments>`, so the surrounding element has to be tracked.
     bool inColumns = false;
     bool inSegment = false;
-    // Gene - Dec 4, 2026: Track <Indexes> container so Mode/Primary only affect actual indexes.
+    // Gene - Dec 4, 2026: Track <Indexes> container and nested column PropertyList depth.
     bool inIndexes = false;
+    int columnPropDepth = 0;
+    bool inFieldPropList = false;
+
+    bool inDirectFieldProps() =>
+        columnId != null &&
+        inColumns &&
+        !inSegment &&
+        columnPropDepth <= 1 &&
+        (columnPropDepth == 0 || inFieldPropList);
 
     void flushTable() {
       if (objId == null) return;
@@ -444,6 +455,9 @@ class SchemaService {
             inIndexes = false;
             inSegment = false;
             columnId = null;
+            columnPropDepth = 0;
+            inFieldPropList = false;
+            columnAllowsNull = false;
             indexId = null;
             break;
 
@@ -479,6 +493,9 @@ class SchemaService {
               columnSize = 0;
               columnModelObj = '';
               columnModelComp = '-1';
+              columnAllowsNull = false;
+              columnPropDepth = 0;
+              inFieldPropList = false;
               if (event.isSelfClosing) {
                 _commitColumn(columnsByIsn, columnsInOrder, columnId, columnName,
                     columnDbName, 'NVARCHAR(255)');
@@ -487,14 +504,25 @@ class SchemaService {
             }
             break;
 
+          case 'PropertyList':
+            // Gene - Dec 4, 2026: Track PropertyList nesting so GuiDisplay/CTRL_GUI0 child tags never overwrite column types.
+            if (columnId != null && inColumns && !inSegment && !event.isSelfClosing) {
+              columnPropDepth++;
+              if (columnPropDepth == 1) {
+                final kind = _attr(event, 'model');
+                inFieldPropList = kind == null || kind == 'FIELD';
+              }
+            }
+            break;
+
           case 'DbColumnName':
-            if (columnId != null) {
+            if (inDirectFieldProps()) {
               columnDbName = (_attr(event, 'val') ?? '').trim();
             }
             break;
 
           case 'Model':
-            if (columnId != null && inColumns && !inSegment) {
+            if (inDirectFieldProps()) {
               columnAttrObj = _attr(event, 'attr_obj') ?? '';
               columnModelObj = _attr(event, 'obj') ?? '';
               columnModelComp = _attr(event, 'comp') ?? '-1';
@@ -502,24 +530,43 @@ class SchemaService {
             break;
 
           case 'Picture':
-            if (columnId != null) columnPicture = _attr(event, 'valUnicode') ?? '';
+            if (inDirectFieldProps()) {
+              columnPicture = _attr(event, 'valUnicode') ?? _attr(event, 'val') ?? '';
+            }
             break;
 
           case '_Whole':
-            if (columnId != null) {
+            if (inDirectFieldProps()) {
               columnWhole = int.tryParse(_attr(event, 'val') ?? '') ?? 0;
             }
             break;
 
           case '_Dec':
-            if (columnId != null) {
+            if (inDirectFieldProps()) {
               columnDec = int.tryParse(_attr(event, 'val') ?? '') ?? 0;
             }
             break;
 
           case 'Size':
-            if (columnId != null) {
+            if (inDirectFieldProps()) {
               columnSize = int.tryParse(_attr(event, 'val') ?? '') ?? 0;
+            }
+            break;
+
+          case 'NullAllowed':
+            if (inDirectFieldProps() && _attr(event, 'val') == 'Y') {
+              columnAllowsNull = true;
+            }
+            break;
+
+          case '_FieldPhysical':
+            if (inDirectFieldProps()) {
+              final an = _attr(event, 'allowed_null');
+              if (an == 'Y') {
+                columnAllowsNull = true;
+              } else if (an == 'N') {
+                columnAllowsNull = false;
+              }
             }
             break;
 
@@ -556,11 +603,20 @@ class SchemaService {
           case 'Columns':
             inColumns = false;
             columnId = null;
+            columnPropDepth = 0;
+            inFieldPropList = false;
             break;
 
           case 'Indexes':
             inIndexes = false;
             indexId = null;
+            break;
+
+          case 'PropertyList':
+            if (columnId != null && inColumns && !inSegment && columnPropDepth > 0) {
+              columnPropDepth--;
+              if (columnPropDepth == 0) inFieldPropList = false;
+            }
             break;
 
           case 'Column':
@@ -580,8 +636,12 @@ class SchemaService {
                   modelObj: columnModelObj,
                   modelComp: columnModelComp,
                 ),
+                allowsNull: columnAllowsNull,
               );
               columnId = null;
+              columnPropDepth = 0;
+              inFieldPropList = false;
+              columnAllowsNull = false;
             }
             break;
 
@@ -641,14 +701,16 @@ class SchemaService {
     String? id,
     String name,
     String dbName,
-    String sqlType,
-  ) {
+    String sqlType, {
+    bool allowsNull = false,
+  }) {
     if (id == null || id.isEmpty) return;
     final column = SchemaColumn(
       id: id,
       name: name.isNotEmpty ? name : dbName,
       dbColumnName: dbName.isNotEmpty ? dbName : name,
       sqlType: sqlType,
+      allowsNull: allowsNull,
     );
     inOrder.add(column);
     byIsn[id] = column;
@@ -670,6 +732,10 @@ class SchemaService {
   /// Their ids live in a separate namespace from the local ones, so they must
   /// never be resolved against [_tables].
   final Map<String, String> _componentTables = {};
+  // Gene - Dec 4, 2026: Store external component schemas loaded via Comps.xml <MciFile> paths.
+  final Map<String, SchemaTable> _externalTables = {};
+  final Map<String, String> _componentMciFiles = {};
+  final Map<String, List<({String itemIsn, String compObjId, String publicName})>> _componentDataObjectRefs = {};
 
   Future<void> loadComponentsXmlFromDir(String dirPath) async {
     for (final path in [
@@ -680,45 +746,145 @@ class SchemaService {
     ]) {
       final file = File(path);
       if (await file.exists()) {
-        loadComponentsXml(await file.readAsString());
+        await loadComponentsXmlFile(file.path);
         return;
       }
     }
   }
 
+  // Gene - Dec 4, 2026: Load Comps.xml and resolve external component DataSources.xml schemas when available on disk.
+  Future<void> loadComponentsXmlFile(String compsXmlPath) async {
+    final file = File(compsXmlPath);
+    if (!await file.exists()) return;
+    loadComponentsXml(await file.readAsString());
+    await _loadExternalComponentDataSources(file.parent.path);
+  }
+
   void loadComponentsXml(String xmlString) {
     String? componentId;
-    String? objectId;
+    String? compObjId;
+    String? itemIsn;
+    String? publicName;
     var inDataObjects = false;
+
+    void flushCompObject() {
+      final cid = componentId;
+      final iIsn = itemIsn;
+      if (!inDataObjects || cid == null || iIsn == null || iIsn.isEmpty) {
+        return;
+      }
+      final pub = publicName;
+      if (pub != null && pub.isNotEmpty) {
+        _componentTables['$cid:$iIsn'] = pub;
+      }
+      _componentDataObjectRefs.putIfAbsent(cid, () => []).add((
+        itemIsn: iIsn,
+        compObjId: compObjId ?? '',
+        publicName: pub ?? '',
+      ));
+    }
 
     for (final event in parseEvents(xmlString)) {
       if (event is XmlStartElementEvent) {
         switch (event.name) {
           case 'Component':
             componentId = _attr(event, 'id');
+            inDataObjects = false;
+            break;
+          case 'MciFile':
+            if (componentId != null && !inDataObjects) {
+              final mci = _attr(event, 'val') ?? '';
+              if (mci.isNotEmpty) _componentMciFiles[componentId] = mci;
+            }
             break;
           case 'ComponentDataObjects':
-            inDataObjects = true;
+            if (!event.isSelfClosing) inDataObjects = true;
             break;
           case 'Object':
-            objectId = null;
+            compObjId = null;
+            itemIsn = null;
+            publicName = null;
+            break;
+          case 'id':
+            if (inDataObjects) compObjId = _attr(event, 'val');
             break;
           case 'ItemIsn':
             // Tasks address a component's data object by its ItemIsn, not by
             // the `id` that also appears here.
-            if (inDataObjects) objectId = _attr(event, 'val');
+            if (inDataObjects) itemIsn = _attr(event, 'val');
             break;
           case 'PublicName':
-            if (inDataObjects && componentId != null && objectId != null) {
-              final name = _attr(event, 'val') ?? '';
-              if (name.isNotEmpty) {
-                _componentTables['$componentId:$objectId'] = name;
-              }
-            }
+            if (inDataObjects) publicName = _attr(event, 'val') ?? '';
             break;
         }
-      } else if (event is XmlEndElementEvent && event.name == 'ComponentDataObjects') {
-        inDataObjects = false;
+      } else if (event is XmlEndElementEvent) {
+        if (event.name == 'Object') {
+          flushCompObject();
+          compObjId = null;
+          itemIsn = null;
+          publicName = null;
+        } else if (event.name == 'ComponentDataObjects') {
+          inDataObjects = false;
+        }
+      }
+    }
+  }
+
+  // Gene - Dec 4, 2026: Load each component's source/DataSources.xml (and Models.xml) to resolve external columns/indexes.
+  Future<void> _loadExternalComponentDataSources(String baseSourceDir) async {
+    final baseDir = Directory(baseSourceDir);
+    final appsRoot = baseDir.parent.parent.path;
+    final parentRoot = baseDir.parent.path;
+
+    for (final entry in _componentDataObjectRefs.entries) {
+      final compId = entry.key;
+      final refs = entry.value;
+      if (refs.isEmpty) continue;
+
+      final mciPath = _componentMciFiles[compId] ?? '';
+      if (mciPath.isEmpty) continue;
+
+      final sepParts = mciPath.split(RegExp(r'[/\\]')).where((p) => p.isNotEmpty).toList();
+      final mciDir = sepParts.length >= 2 ? File(mciPath).parent.path : '';
+      final folderName = sepParts.length >= 2 ? sepParts[sepParts.length - 2] : '';
+
+      final candidates = <String>[
+        if (mciDir.isNotEmpty) '$mciDir/source/DataSources.xml',
+        if (mciDir.isNotEmpty) '$mciDir/DataSources.xml',
+        if (folderName.isNotEmpty) '$appsRoot/$folderName/source/DataSources.xml',
+        if (folderName.isNotEmpty) '$parentRoot/$folderName/source/DataSources.xml',
+      ];
+
+      File? foundDs;
+      for (final path in candidates) {
+        final f = File(path);
+        if (await f.exists()) {
+          foundDs = f;
+          break;
+        }
+      }
+      if (foundDs == null) continue;
+
+      final compSchema = SchemaService();
+      await compSchema.loadDataSourcesXml(foundDs.path);
+
+      for (final ref in refs) {
+        SchemaTable? resolved;
+        if (ref.compObjId.isNotEmpty) {
+          resolved = compSchema.getTable(ref.compObjId);
+        }
+        if (resolved == null && ref.publicName.isNotEmpty) {
+          final lowerPub = ref.publicName.toLowerCase();
+          for (final t in compSchema.tables.values) {
+            if (t.name.toLowerCase() == lowerPub || t.physicalName.toLowerCase() == lowerPub) {
+              resolved = t;
+              break;
+            }
+          }
+        }
+        if (resolved != null) {
+          _externalTables['$compId:${ref.itemIsn}'] = resolved;
+        }
       }
     }
   }
@@ -758,11 +924,18 @@ class SchemaService {
   }
 
   SchemaTable? getTable(String key) =>
-      (key.isEmpty || isExternalTable(key)) ? null : _tables[key];
+      key.isEmpty ? null : (isExternalTable(key) ? _externalTables[key] : _tables[key]);
+
+  // Gene - Dec 4, 2026: True when a local or external component table schema has been resolved.
+  bool hasTableSchema(String key) => getTable(key) != null;
 
   String getTableName(String key) {
     if (key.isEmpty) return '';
     if (isExternalTable(key)) {
+      final ext = _externalTables[key];
+      if (ext != null) {
+        return ext.physicalName.isNotEmpty ? ext.physicalName : ext.name;
+      }
       final (comp, obj) = _splitKey(key);
       return getComponentTableName(comp, obj) ?? 'Component${comp}_Table$obj';
     }

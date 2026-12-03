@@ -1,4 +1,5 @@
 // Gene - Dec 4, 2026: Regression tests covering UniPaaS XML parser & T-SQL generator accuracy fixes.
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_sql_converter/models/unipaas_models.dart';
 import 'package:flutter_sql_converter/services/schema_service.dart';
@@ -342,7 +343,7 @@ void main() {
       parameters: program.extractedParameters,
     );
     expect(sql, contains('WHERE ([dJobs].[jobID] > 100)'));
-    expect(sql, contains('AND (NOT(([dCustomers].[custID] IS NOT NULL)))'));
+    expect(sql, contains('AND (([dCustomers].[custID] IS NULL))'));
     expect(sql, contains('ORDER BY [dJobs].[jobID] DESC'));
   });
 
@@ -379,6 +380,40 @@ void main() {
       parameters: program.extractedParameters,
     );
     expect(sql, contains("(NOT (@p_Status <> '') OR [dJobs].[jobStatus] = @p_Status)"));
+    expect(
+      sql,
+      contains("AND [dJobs].[jobDate] >= CONVERT(DATETIME, '1901-01-01', 120) AND (NOT (@p_UseMaxDate = 1) OR [dJobs].[jobDate] <= @p_MaxDate)"),
+    );
+  });
+
+  test('CndRange with NULL() or empty date bound uses IS NULL', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="CndRangeNull" id="1" ISN_2="1"/>
+    <Resource><Columns>
+      <Column id="1" name="p_UseMaxDate"><PropertyList model="FIELD"><Model attr_obj="FIELD_LOGICAL"/></PropertyList></Column>
+      <Column id="2" name="p_MaxDate"><PropertyList model="FIELD"><Model attr_obj="FIELD_DATE"/></PropertyList></Column>
+    </Columns></Resource>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="1"/><Type val="V"/><IsParameter val="Y"/></Select></LogicLine>
+      <LogicLine><Select FieldID="2"><Column val="2"/><Type val="V"/><IsParameter val="Y"/></Select></LogicLine>
+      <LogicLine><Select FieldID="3"><Column val="12"/><Type val="R"/><Range MAX="2" MIN="1"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="1"><ExpSyntax val="''DATE"/><ExpAttribute val="D"/></Expression>
+      <Expression id="2"><ExpSyntax val="CndRange({0,1} = 'TRUE'LOG, {0,2})"/><ExpAttribute val="D"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final sql = SqlGeneratorService().generateSql(
+      program: program,
+      parameters: program.extractedParameters,
+    );
     expect(sql, contains('([dJobs].[jobDate] IS NULL OR (NOT (@p_UseMaxDate = 1) OR [dJobs].[jobDate] <= @p_MaxDate))'));
   });
 
@@ -853,5 +888,472 @@ void main() {
 
     final parser = XmlParserService(_schema())..parseMainProgramGlobals(mainProgXml);
     expect(parser.mainProgramGlobals['1']?.name, equals('g_RealGlobal'));
+  });
+
+  // Gene - Dec 4, 2026: Round 2 regression tests derived from full-corpus audit.
+  test('SchemaService handles multi-segment Alpha/Unicode sizes, nested GuiDisplay PropertyList, and allowsNull', () {
+    const modelsXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><Models>
+  <Object id="1" name="GUID 32 Chars">
+    <PropertyList model="FIELD">
+      <Model attr_obj="FIELD_UNICODE"/>
+      <Picture valUnicode="U8-U4-U4-U4-U12"/>
+      <_FieldPhysical allowed_null="N" size="64"/>
+    </PropertyList>
+  </Object>
+  <Object id="2" name="Rate Type">
+    <PropertyList model="FIELD">
+      <Model attr_obj="FIELD_ALPHA"/>
+      <Picture valUnicode="UX14"/>
+      <_FieldPhysical allowed_null="Y" size="15"/>
+    </PropertyList>
+  </Object>
+</Models></Application>''';
+
+    const dsXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><DataObjects>
+  <DataObject PhysicalName="dMixed" data_source="MyFlo" id="50" name="dMixed">
+    <Columns>
+      <Column id="1" name="guidCol">
+        <PropertyList model="FIELD">
+          <Model comp="-1" id="1" obj="1"/>
+          <NullAllowed val="Y"/>
+          <DbColumnName id="178" val="guidCol"/>
+          <GuiDisplay>
+            <PropertyList model="CTRL_GUI0_EDIT">
+              <Picture valUnicode="2"/>
+            </PropertyList>
+          </GuiDisplay>
+        </PropertyList>
+      </Column>
+      <Column id="2" name="rateCol">
+        <PropertyList model="FIELD">
+          <Model comp="-1" id="1" obj="2"/>
+          <_FieldPhysical allowed_null="N"/>
+          <DbColumnName id="178" val="rateCol"/>
+        </PropertyList>
+      </Column>
+    </Columns>
+  </DataObject>
+</DataObjects></Application>''';
+
+    final schema = SchemaService()
+      ..parseModelsString(modelsXml)
+      ..parseDataSourcesString(dsXml);
+
+    final table = schema.getTable('50')!;
+    expect(table.columnsByIsn['1']?.sqlType, equals('NVARCHAR(32)'));
+    expect(table.columnsByIsn['1']?.allowsNull, isTrue);
+    expect(table.columnsByIsn['2']?.sqlType, equals('NVARCHAR(15)'));
+    expect(table.columnsByIsn['2']?.allowsNull, isFalse);
+    expect(
+      UnipaasTypeMapper.sqlType(attrObj: 'FIELD_UNICODE', picture: 'U8-U4-U4-U4-U12'),
+      equals('NVARCHAR(32)'),
+    );
+    expect(
+      UnipaasTypeMapper.sqlType(attrObj: 'FIELD_ALPHA', picture: 'UX14'),
+      equals('NVARCHAR(15)'),
+    );
+  });
+
+  test('Magic sentinel dates 01/01/1901 and 00/00/0000 translate to CONVERT(DATETIME, 1901-01-01, 120) while empty date translates to NULL', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="DateSentinels" id="1" ISN_2="1"/>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="12"/><Type val="R"/><Range MAX="2" MIN="1"/></Select></LogicLine>
+      <LogicLine><Select FieldID="2"><Column val="1"/><Type val="R"/><ASS val="3"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="1"><ExpSyntax val="'01/01/1901'DATE"/><ExpAttribute val="D"/></Expression>
+      <Expression id="2"><ExpSyntax val="'00/00/0000'DATE"/><ExpAttribute val="D"/></Expression>
+      <Expression id="3"><ExpSyntax val="IF({0,1} = ''DATE, 0, 1)"/><ExpAttribute val="N"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final sql = SqlGeneratorService().generateSql(
+      program: program,
+      parameters: program.extractedParameters,
+    );
+    expect(sql, contains("CONVERT(DATETIME, '1901-01-01', 120)"));
+    expect(
+      program.allTasksFlattened.first.columns.firstWhere((c) => c.fieldId == '2').initExpression,
+      equals('CASE WHEN [dJobs].[jobDate] IS NULL THEN 0 ELSE 1 END'),
+    );
+  });
+
+  test('Direct SQL INARG Parent/Variable and positional OUTARG Variable bindings resolve accurately', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="ParentTask" id="1" ISN_2="1"/>
+    <Resource><Columns>
+      <Column id="1" name="v_ParentFilter"><PropertyList model="FIELD"><Model attr_obj="FIELD_NUMERIC"/><_Whole val="6"/></PropertyList></Column>
+    </Columns></Resource>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="176"><Column val="1"/><Type val="V"/><IsParameter val="Y"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Task>
+      <Header Description="ChildDirectSql" id="2" ISN_2="2">
+        <SQL val="Y"/>
+      </Header>
+      <Resource><Columns>
+        <Column id="1" name="v_Unused"><PropertyList model="FIELD"><Model attr_obj="FIELD_NUMERIC"/><_Whole val="4"/></PropertyList></Column>
+        <Column id="2" name="v_Second"><PropertyList model="FIELD"><Model attr_obj="FIELD_ALPHA"/><Picture valUnicode="10"/></PropertyList></Column>
+        <Column id="3" name="o_OutResult"><PropertyList model="FIELD"><Model attr_obj="FIELD_NUMERIC"/><_Whole val="10"/></PropertyList></Column>
+      </Columns></Resource>
+      <SQL_FORM DB="MyFlo" RESTAB="Memory">
+        <SQL_STMT_U val="SELECT jobID FROM dJobs WHERE jobCompany = :1 AND jobStatus = :2"/>
+        <INARG><Arguments>
+          <Argument Parent="1" Variable="176"/>
+          <Argument Variable="2"/>
+        </Arguments></INARG>
+        <OUTARG><Arguments>
+          <Argument Variable="3"/>
+        </Arguments></OUTARG>
+      </SQL_FORM>
+      <TaskLogic><LogicUnit><LogicLines>
+        <LogicLine><DATAVIEW_SRC Type="D"/></LogicLine>
+        <LogicLine><Select FieldID="10"><Column val="1"/><Type val="V"/></Select></LogicLine>
+        <LogicLine><Select FieldID="25"><Column val="2"/><Type val="V"/><IsParameter val="Y"/></Select></LogicLine>
+        <LogicLine><Select FieldID="30"><Column val="3"/><Type val="V"/></Select></LogicLine>
+      </LogicLines></LogicUnit></TaskLogic>
+    </Task>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final child = program.allTasksFlattened.last;
+    expect(child.directSql?.inputArguments.map((a) => a.expressionSyntax).toList(),
+        equals(['@v_ParentFilter', '@v_Second']));
+    expect(child.directSql?.outputArguments.first.varName, equals('o_OutResult'));
+  });
+
+  test('Main Program globals ignore Level=F user function selects and unresolved ancestor refs use @Caller_gen_field', () {
+    const mainProgXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task MainProgram="Y">
+    <Header Description="Main Program" id="1"/>
+    <Resource><Columns>
+      <Column id="1" name="g_RealGlobal"><PropertyList model="FIELD"><Model attr_obj="FIELD_NUMERIC"/><_Whole val="6"/></PropertyList></Column>
+      <Column id="30" name="f_UserFuncParam"><PropertyList model="FIELD"><Model attr_obj="FIELD_ALPHA"/><Picture valUnicode="20"/></PropertyList></Column>
+    </Columns></Resource>
+    <TaskLogic>
+      <LogicUnit><Level val="R"/><Type val="M"/><LogicLines>
+        <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+        <LogicLine><Select FieldID="1"><Column val="1"/><Type val="V"/></Select></LogicLine>
+      </LogicLines></LogicUnit>
+      <LogicUnit><Level val="F"/><Type val="U"/><LogicLines>
+        <LogicLine><Select FieldID="2"><Column val="30"/><Type val="V"/></Select></LogicLine>
+      </LogicLines></LogicUnit>
+    </TaskLogic>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    const rootTaskXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="RootTask" id="1" ISN_2="1"/>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="1"/><Type val="R"/><Range MAX="1" MIN="1"/></Select></LogicLine>
+      <LogicLine><Select FieldID="2"><Column val="4"/><Type val="R"/><Range MAX="2" MIN="2"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="1"><ExpSyntax val="{1,1}"/><ExpAttribute val="N"/></Expression>
+      <Expression id="2"><ExpSyntax val="{32768,1}"/><ExpAttribute val="N"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final parser = XmlParserService(_schema())..parseMainProgramGlobals(mainProgXml);
+    expect(parser.mainProgramGlobals.keys, equals(['1']));
+
+    final program = parser.parseProgramString(rootTaskXml, 'Prg_99.xml')!;
+    final sql = SqlGeneratorService().generateSql(
+      program: program,
+      parameters: program.extractedParameters,
+    );
+    expect(sql, contains('[dJobs].[jobID] = @Caller_1_1'));
+    expect(sql, contains('[dJobs].[jobCompany] = @g_RealGlobal'));
+  });
+
+  test('Virtual Range simplifies Link Return Code negation and LNK Parent attribute guards FieldID binding', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="LinkRetRange" id="1" ISN_2="1"/>
+    <Resource><Columns>
+      <Column id="1" name="v_HasCustomer"><PropertyList model="FIELD"><Model attr_obj="FIELD_LOGICAL"/></PropertyList></Column>
+      <Column id="2" name="v_ParentFlag"><PropertyList model="FIELD"><Model attr_obj="FIELD_LOGICAL"/></PropertyList></Column>
+    </Columns></Resource>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="4"/><Type val="R"/></Select></LogicLine>
+      <LogicLine><Select FieldID="29"><Column val="2"/><Type val="V"/></Select></LogicLine>
+      <LogicLine><LNK FieldID="51" Mode="O"><DB comp="-1" obj="9"/></LNK></LogicLine>
+      <LogicLine><Select FieldID="52"><Column val="1"/><Type val="R"/><Locate MAX="1" MIN="1"/></Select></LogicLine>
+      <LogicLine><END_LINK/></LogicLine>
+      <LogicLine><LNK FieldID="29" Mode="O" Parent="32768"><DB comp="-1" obj="15"/></LNK></LogicLine>
+      <LogicLine><Select FieldID="53"><Column val="1"/><Type val="R"/></Select></LogicLine>
+      <LogicLine><END_LINK/></LogicLine>
+      <LogicLine><Select FieldID="60"><Column val="1"/><Type val="V"/><ASS val="2"/><Range MAX="3" MIN="3"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="1"><ExpSyntax val="{0,1}"/><ExpAttribute val="N"/></Expression>
+      <Expression id="2"><ExpSyntax val="NOT({0,51}) AND {0,29}"/><ExpAttribute val="B"/></Expression>
+      <Expression id="3"><ExpSyntax val="'TRUE'LOG"/><ExpAttribute val="B"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final sql = SqlGeneratorService().generateSql(
+      program: program,
+      parameters: program.extractedParameters,
+    );
+    expect(sql, contains('([dCustomers].[custID] IS NULL) AND @v_ParentFlag'));
+  });
+
+  test('Task-level MAGIC_SQL expression appends to WHERE and triggers parameter declaration', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="MagicSqlFilter" id="1" ISN_2="1"/>
+    <Resource><Columns>
+      <Column id="1" name="p_StatusFilter"><PropertyList model="FIELD"><Model attr_obj="FIELD_ALPHA"/><Picture valUnicode="20"/></PropertyList></Column>
+    </Columns></Resource>
+    <Information>
+      <DB comp="-1" obj="7"/>
+      <MAGIC_SQL val="1"/>
+    </Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="1"/><Type val="V"/><IsParameter val="Y"/></Select></LogicLine>
+      <LogicLine><Select FieldID="2"><Column val="9"/><Type val="R"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="1"><ExpSyntax val="{0,2} = {0,1}"/><ExpAttribute val="B"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final task = program.allTasksFlattened.first;
+    expect(task.magicSqlWhere, contains('[dJobs].[jobStatus] = @p_StatusFilter'));
+    final sql = SqlGeneratorService().generateSql(
+      program: program,
+      parameters: program.extractedParameters,
+    );
+    expect(sql, contains('DECLARE @p_StatusFilter'));
+    expect(sql, contains('WHERE ([dJobs].[jobStatus] = @p_StatusFilter)'));
+  });
+
+  test('ExpCalc resolves by Expression id attribute with non-contiguous IDs and cycle protection', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="ExpCalcTest" id="1" ISN_2="1"/>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="1"/><Type val="R"/><Range MAX="1" MIN="1"/></Select></LogicLine>
+      <LogicLine><Select FieldID="2"><Column val="4"/><Type val="R"/><Range MAX="3" MIN="3"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="10"><ExpSyntax val="ExpCalc('25'EXP)"/><ExpAttribute val="N"/></Expression>
+      <Expression id="25"><ExpSyntax val="42 + 8"/><ExpAttribute val="N"/></Expression>
+      <Expression id="99"><ExpSyntax val="ExpCalc('99'EXP)"/><ExpAttribute val="N"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final sql = SqlGeneratorService().generateSql(
+      program: program,
+      parameters: program.extractedParameters,
+    );
+    expect(sql, contains('[dJobs].[jobID] = (42 + 8)'));
+  });
+
+  test('SQL_WHERE_U tokens with missing VAR_ISN emit diagnostic comments instead of crashing or misbinding', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="SqlWhereMissingVar" id="1" ISN_2="1"/>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="1"/><Type val="R"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <SQL_WHERE_U>
+      <TOKEN><CODE val="1"/><Parent val="0"/></TOKEN>
+      <TOKEN><CODE val="3"/><STR_U val=" = 1"/></TOKEN>
+    </SQL_WHERE_U>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    expect(program.allTasksFlattened.first.sqlWhereClause, contains('/* missing variable */ = 1'));
+  });
+
+  test('LNK DBNAME overrides table alias for self-joins', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="DbNameAlias" id="1" ISN_2="1"/>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="4"/><Type val="R"/></Select></LogicLine>
+      <LogicLine><LNK Mode="O"><DB comp="-1" obj="7"/><DBNAME val="dJobs Parent"/></LNK></LogicLine>
+      <LogicLine><Select FieldID="2"><Column val="1"/><Type val="R"/><Locate MAX="1" MIN="1"/></Select></LogicLine>
+      <LogicLine><END_LINK/></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="1"><ExpSyntax val="{0,1}"/><ExpAttribute val="N"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final sql = SqlGeneratorService().generateSql(
+      program: program,
+      parameters: program.extractedParameters,
+    );
+    expect(sql, contains('LEFT OUTER JOIN [dJobs] AS [dJobs_Parent] WITH (NOLOCK)'));
+    expect(sql, contains('ON [dJobs_Parent].[jobID] = [dJobs].[jobCompany]'));
+  });
+
+  test('UniPaaS DStr, GetParam, DOW, ASCIIChr, ASCIIVal, AddTime, and TStr translate cleanly', () {
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="ExtraFunctions" id="1" ISN_2="1"/>
+    <Resource><Columns>
+      <Column id="1" name="v_Time"><PropertyList model="FIELD"><Model attr_obj="FIELD_TIME"/></PropertyList></Column>
+      <Column id="2" name="v_OutA"><PropertyList model="FIELD"><Model attr_obj="FIELD_ALPHA"/><Picture valUnicode="20"/></PropertyList></Column>
+      <Column id="3" name="v_OutB"><PropertyList model="FIELD"><Model attr_obj="FIELD_ALPHA"/><Picture valUnicode="20"/></PropertyList></Column>
+      <Column id="4" name="v_OutN"><PropertyList model="FIELD"><Model attr_obj="FIELD_NUMERIC"/><_Whole val="6"/></PropertyList></Column>
+      <Column id="5" name="v_OutC"><PropertyList model="FIELD"><Model attr_obj="FIELD_ALPHA"/><Picture valUnicode="20"/></PropertyList></Column>
+      <Column id="6" name="v_OutD"><PropertyList model="FIELD"><Model attr_obj="FIELD_NUMERIC"/><_Whole val="6"/></PropertyList></Column>
+      <Column id="7" name="v_OutT"><PropertyList model="FIELD"><Model attr_obj="FIELD_TIME"/></PropertyList></Column>
+      <Column id="8" name="v_OutTs"><PropertyList model="FIELD"><Model attr_obj="FIELD_ALPHA"/><Picture valUnicode="20"/></PropertyList></Column>
+    </Columns></Resource>
+    <Information><DB comp="-1" obj="7"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="12"/><Type val="R"/></Select></LogicLine>
+      <LogicLine><Select FieldID="2"><Column val="1"/><Type val="V"/></Select></LogicLine>
+      <LogicLine><Select FieldID="3"><Column val="9"/><Type val="R"/><ASS val="1"/></Select></LogicLine>
+      <LogicLine><Select FieldID="4"><Column val="9"/><Type val="R"/><ASS val="2"/></Select></LogicLine>
+      <LogicLine><Select FieldID="5"><Column val="1"/><Type val="R"/><ASS val="3"/></Select></LogicLine>
+      <LogicLine><Select FieldID="6"><Column val="9"/><Type val="R"/><ASS val="4"/></Select></LogicLine>
+      <LogicLine><Select FieldID="7"><Column val="1"/><Type val="R"/><ASS val="5"/></Select></LogicLine>
+      <LogicLine><Select FieldID="8"><Column val="1"/><Type val="R"/><ASS val="6"/></Select></LogicLine>
+      <LogicLine><Select FieldID="9"><Column val="9"/><Type val="R"/><ASS val="7"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+    <Expressions>
+      <Expression id="1"><ExpSyntax val="DStr({0,1}, 'YYYY-MM-DD')"/><ExpAttribute val="A"/></Expression>
+      <Expression id="2"><ExpSyntax val="GetParam('USER_ID')"/><ExpAttribute val="A"/></Expression>
+      <Expression id="3"><ExpSyntax val="DOW({0,1})"/><ExpAttribute val="N"/></Expression>
+      <Expression id="4"><ExpSyntax val="ASCIIChr(65)"/><ExpAttribute val="A"/></Expression>
+      <Expression id="5"><ExpSyntax val="ASCIIVal('A')"/><ExpAttribute val="N"/></Expression>
+      <Expression id="6"><ExpSyntax val="AddTime({0,2}, 1, 30, 0)"/><ExpAttribute val="T"/></Expression>
+      <Expression id="7"><ExpSyntax val="TStr({0,2}, 'HH:MM:SS')"/><ExpAttribute val="A"/></Expression>
+    </Expressions>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+    final program = XmlParserService(_schema()).parseProgramString(xml, 'Prg_1.xml')!;
+    final cols = program.allTasksFlattened.first.columns;
+    expect(cols.firstWhere((c) => c.fieldId == '3').initExpression,
+        contains('CONVERT(VARCHAR(10), [dJobs].[jobDate], 23)'));
+    expect(cols.firstWhere((c) => c.fieldId == '4').initExpression,
+        equals('@gp_USER_ID'));
+    expect(cols.firstWhere((c) => c.fieldId == '5').initExpression,
+        equals('DATEPART(WEEKDAY, [dJobs].[jobDate])'));
+    expect(cols.firstWhere((c) => c.fieldId == '6').initExpression,
+        equals('CHAR(65)'));
+    expect(cols.firstWhere((c) => c.fieldId == '7').initExpression,
+        equals("ASCII('A')"));
+    expect(cols.firstWhere((c) => c.fieldId == '8').initExpression,
+        contains('DATEADD('));
+    expect(cols.firstWhere((c) => c.fieldId == '9').initExpression,
+        contains('CONVERT(NVARCHAR(50), @v_Time, 108)'));
+  });
+
+  test('loadComponentsXmlFile resolves external component schemas via MciFile sibling source/DataSources.xml', () async {
+    final tmpDir = Directory.systemTemp.createTempSync('unipaas_comps_test_');
+    try {
+      final mainSrc = Directory('${tmpDir.path}/MyFlo/source')..createSync(recursive: true);
+      final compSrc = Directory('${tmpDir.path}/Google/source')..createSync(recursive: true);
+
+      File('${mainSrc.path}/DataSources.xml').writeAsStringSync(_baseDataSources);
+      File('${compSrc.path}/DataSources.xml').writeAsStringSync('''<?xml version="1.0" encoding="UTF-8"?>
+<Application><DataObjects>
+  <DataObject PhysicalName="dGoogleAPIKeys" data_source="Google" id="1" name="dGoogleAPIKeys">
+    <ObjectType val="T"/>
+    <Columns>
+      <Column id="1" name="apiKey">
+        <PropertyList model="FIELD">
+          <Model attr_obj="FIELD_ALPHA"/>
+          <Picture valUnicode="50"/>
+          <DbColumnName val="apiKey"/>
+        </PropertyList>
+      </Column>
+    </Columns>
+  </DataObject>
+</DataObjects></Application>''');
+
+      final mciPath = '${tmpDir.path}/Google/Google.eci';
+      final compsFile = File('${mainSrc.path}/Comps.xml')..writeAsStringSync('''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ComponentsRepository><Components>
+  <Component id="1" name="Google">
+    <MciFile val="$mciPath"/>
+    <ComponentDataObjects>
+      <Object>
+        <id val="1"/>
+        <ItemIsn val="12"/>
+        <PublicName val="dGoogleAPIKeys"/>
+      </Object>
+    </ComponentDataObjects>
+  </Component>
+</Components></ComponentsRepository></Application>''');
+
+      final schema = SchemaService();
+      await schema.loadDataSourcesXml('${mainSrc.path}/DataSources.xml');
+      await schema.loadComponentsXmlFile(compsFile.path);
+
+      expect(schema.hasTableSchema('1:12'), isTrue);
+      expect(schema.getColumnName('1:12', '1'), equals('apiKey'));
+
+      const taskXml = '''<?xml version="1.0" encoding="UTF-8"?>
+<Application><ProgramsRepository><Programs>
+  <Task>
+    <Header Description="UseGoogleComp" id="1" ISN_2="1"/>
+    <Information><DB comp="1" obj="12"/></Information>
+    <TaskLogic><LogicUnit><LogicLines>
+      <LogicLine><DATAVIEW_SRC Type="M"/></LogicLine>
+      <LogicLine><Select FieldID="1"><Column val="1"/><Type val="R"/></Select></LogicLine>
+    </LogicLines></LogicUnit></TaskLogic>
+  </Task>
+</Programs></ProgramsRepository></Application>''';
+
+      final program = XmlParserService(schema).parseProgramString(taskXml, 'Prg_1.xml')!;
+      final task = program.allTasksFlattened.first;
+      expect(task.externalTables, isEmpty);
+      expect(task.columns.single.colName, equals('apiKey'));
+    } finally {
+      tmpDir.deleteSync(recursive: true);
+    }
   });
 }

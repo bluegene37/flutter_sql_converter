@@ -225,6 +225,8 @@ class XmlParserService {
             .where((u) => !_isDisabled(u) && !_readCondition(u).alwaysFalse && u.findElements('Level').isEmpty)
             .toList();
       }
+      // Gene - Dec 4, 2026: Track only DataView-selected positions so User Function locals (positions 30..115) never pollute globals.
+      final selectedPositions = <String>{};
       for (final lu in logicUnits) {
         final logicLines = lu.findElements('LogicLines').firstOrNull?.findElements('LogicLine');
         if (logicLines == null) continue;
@@ -241,12 +243,24 @@ class XmlParserService {
           if (fieldId.isNotEmpty && info != null) {
             _mainProgramGlobals[fieldId] = info;
           }
+          if (colVal.isNotEmpty) {
+            selectedPositions.add(colVal);
+          }
         }
       }
 
-      byPosition.forEach((position, info) {
-        _mainProgramGlobals.putIfAbsent(position, () => info);
-      });
+      if (selectedPositions.isNotEmpty) {
+        for (final position in selectedPositions) {
+          final info = byPosition[position];
+          if (info != null) {
+            _mainProgramGlobals.putIfAbsent(position, () => info);
+          }
+        }
+      } else {
+        byPosition.forEach((position, info) {
+          _mainProgramGlobals.putIfAbsent(position, () => info);
+        });
+      }
     } catch (e) {
       // ignore: avoid_print
       print('Error parsing MainProgram globals: $e');
@@ -373,6 +387,8 @@ class XmlParserService {
     // most programs; verified against column types across the corpus, position
     // agrees 99.6% of the time and the id reading only 59%.
     final expMap = <String, String>{};
+    // Gene - Dec 4, 2026: Index expressions by ISN id as well as 1-based position so ExpCalc('N'EXP) resolves accurately.
+    final expById = <String, String>{};
     final expAttrMap = <String, String>{};
     final expNodes = taskNode.findElements('Expressions').firstOrNull?.findElements('Expression');
     if (expNodes != null) {
@@ -381,6 +397,10 @@ class XmlParserService {
         final syntax = exp.findElements('ExpSyntax').firstOrNull?.getAttribute('val');
         if (syntax != null) {
           expMap[position.toString()] = syntax;
+          final expIdAttr = exp.getAttribute('id') ?? '';
+          if (expIdAttr.isNotEmpty) {
+            expById[expIdAttr] = syntax;
+          }
           expAttrMap[position.toString()] =
               exp.findElements('ExpAttribute').firstOrNull?.getAttribute('val') ?? '';
 
@@ -498,7 +518,13 @@ class XmlParserService {
     String resolve(String expId) {
       final syntax = expMap[expId];
       if (syntax == null) return '';
-      return _resolveExpression(syntax, fieldRefs, generationChain);
+      return _resolveExpression(
+        syntax,
+        fieldRefs,
+        generationChain,
+        expById: expById,
+        expMap: expMap,
+      );
     }
 
     // Gene - Dec 4, 2026: Resolve deferred LNK runtime conditions and register any parameters they reference.
@@ -616,7 +642,7 @@ class XmlParserService {
       }
     }
 
-    // Gene - Dec 4, 2026: Index joins by their Success Indication FieldID and translate virtual Ranges / Link return filters.
+    // Gene - Dec 4, 2026: Index joins by their Success Indication FieldID and build rangeFieldRefs before evaluating virtual Ranges.
     final joinByReturnField = <String, TableJoin>{
       for (final join in joins)
         if (join.returnFieldId.isNotEmpty && join.returnFieldId != '0')
@@ -630,6 +656,17 @@ class XmlParserService {
       }
       if (join.indexOrder.isNotEmpty) return join.indexOrder.first.colName;
       return '';
+    }
+
+    final rangeFieldRefs = Map<String, String>.from(fieldRefs);
+    for (final entry in joinByReturnField.entries) {
+      final join = entry.value;
+      if (!join.isSqlSource || join.isWrite) continue;
+      if (taskParameters.any((p) => p.fieldId == entry.key)) continue;
+      final probeCol = probeColFor(join);
+      if (probeCol.isNotEmpty) {
+        rangeFieldRefs[entry.key] = '([${join.alias}].[$probeCol] IS NOT NULL)';
+      }
     }
 
     for (final record in records) {
@@ -689,7 +726,14 @@ class XmlParserService {
       }
 
       if (record.assExpId.isNotEmpty && expMap.containsKey(record.assExpId)) {
-        final initExpr = resolve(record.assExpId);
+        // Gene - Dec 4, 2026: Resolve computed virtual ASS using rangeFieldRefs so Link Return fields expand to IS [NOT] NULL.
+        final initExpr = _simplifyLinkReturnPredicates(_resolveExpression(
+          expMap[record.assExpId]!,
+          rangeFieldRefs,
+          generationChain,
+          expById: expById,
+          expMap: expMap,
+        )).trim();
         if (initExpr.isEmpty) continue;
         _registerImplicitParameters(
             initExpr, extractedParameters, ancestorTypes, ancestorNotes);
@@ -707,20 +751,24 @@ class XmlParserService {
                 condition.$2, extractedParameters, ancestorTypes, ancestorNotes);
           }
           if (condition.$3 == '=' && condition.$1 == '1' && _looksBooleanExpression(initExpr)) {
+            final clean = _stripOuterDoubleParens(initExpr);
             whereConditions.add(WhereCondition(
               tableName: '',
               colName: '',
               operator: 'EXPR',
-              valueExpression: '($initExpr)',
+              valueExpression: clean.startsWith('(') && _endOfBalancedParens(clean, 0) == clean.length
+                  ? clean
+                  : '($clean)',
               isRawExpression: true,
               origin: 'VirtualRange',
             ));
           } else if (condition.$3 == '=' && condition.$1 == '0' && _looksBooleanExpression(initExpr)) {
+            final negated = _negateSimpleIsNotNull(initExpr);
             whereConditions.add(WhereCondition(
               tableName: '',
               colName: '',
               operator: 'EXPR',
-              valueExpression: 'NOT ($initExpr)',
+              valueExpression: negated ?? 'NOT ($initExpr)',
               isRawExpression: true,
               origin: 'VirtualRange',
             ));
@@ -784,17 +832,13 @@ class XmlParserService {
     var taskRangeExpression = '';
     final taskRangeExpId = informationNode?.findElements('Range').firstOrNull?.getAttribute('Exp') ?? '';
     if (taskRangeExpId.isNotEmpty && taskRangeExpId != '0' && expMap.containsKey(taskRangeExpId)) {
-      final rangeFieldRefs = Map<String, String>.from(fieldRefs);
-      for (final entry in joinByReturnField.entries) {
-        final join = entry.value;
-        if (!join.isSqlSource || join.isWrite) continue;
-        if (taskParameters.any((p) => p.fieldId == entry.key)) continue;
-        final probeCol = probeColFor(join);
-        if (probeCol.isNotEmpty) {
-          rangeFieldRefs[entry.key] = '([${join.alias}].[$probeCol] IS NOT NULL)';
-        }
-      }
-      final rawRange = _resolveExpression(expMap[taskRangeExpId]!, rangeFieldRefs, generationChain).trim();
+      final rawRange = _simplifyLinkReturnPredicates(_resolveExpression(
+        expMap[taskRangeExpId]!,
+        rangeFieldRefs,
+        generationChain,
+        expById: expById,
+        expMap: expMap,
+      )).trim();
       if (rawRange.isNotEmpty) {
         _registerImplicitParameters(
             rawRange, extractedParameters, ancestorTypes, ancestorNotes);
@@ -807,6 +851,24 @@ class XmlParserService {
         } else {
           taskRangeExpression = '($rawRange) = 1';
         }
+      }
+    }
+
+    // Gene - Dec 4, 2026: Parse task-level <MAGIC_SQL val="N"/> expression filter.
+    var magicSqlWhere = '';
+    final magicSqlExpId = _findFirstInTaskScope(taskNode, 'MAGIC_SQL')?.getAttribute('val') ?? '';
+    if (magicSqlExpId.isNotEmpty && magicSqlExpId != '0' && expMap.containsKey(magicSqlExpId)) {
+      final rawMagicSql = _simplifyLinkReturnPredicates(_resolveExpression(
+        expMap[magicSqlExpId]!,
+        rangeFieldRefs,
+        generationChain,
+        expById: expById,
+        expMap: expMap,
+      )).trim();
+      if (rawMagicSql.isNotEmpty) {
+        _registerImplicitParameters(
+            rawMagicSql, extractedParameters, ancestorTypes, ancestorNotes);
+        magicSqlWhere = _looksBooleanExpression(rawMagicSql) ? rawMagicSql : '($rawMagicSql) = 1';
       }
     }
 
@@ -851,14 +913,30 @@ class XmlParserService {
           var rawSyntax = expMap[expVal] ?? '';
           var resolvedSyntax = resolve(expVal);
 
-          // Gene - Dec 4, 2026: Support Direct SQL <INARG><Variable> bindings when no <Exp> is supplied.
+          // Gene - Dec 4, 2026: Support Direct SQL <INARG> Parent/Variable attribute and element bindings when <Exp> is absent.
           if (resolvedSyntax.isEmpty && expVal.isEmpty) {
-            final varVal = arg.findElements('Variable').firstOrNull?.getAttribute('val') ??
-                arg.getAttribute('Variable') ??
+            final varVal = arg.getAttribute('Variable') ??
+                arg.findElements('Variable').firstOrNull?.getAttribute('val') ??
                 '';
             if (varVal.isNotEmpty) {
-              final parentVal = arg.findElements('Parent').firstOrNull?.getAttribute('val') ?? '0';
-              resolvedSyntax = _resolveFieldRef(parentVal, varVal, fieldRefs, generationChain);
+              final parentVal = arg.getAttribute('Parent') ??
+                  arg.findElements('Parent').firstOrNull?.getAttribute('val') ??
+                  '0';
+              if (parentVal != '0' && parentVal.isNotEmpty) {
+                resolvedSyntax = _resolveFieldRef(parentVal, varVal, fieldRefs, generationChain);
+              } else {
+                // Local Variable="N" addresses DataView selects by 1-based position.
+                final pos = int.tryParse(varVal);
+                if (pos != null && pos >= 1 && pos <= records.length) {
+                  resolvedSyntax = fieldRefs[records[pos - 1].fieldId] ??
+                      _resolveFieldRef('0', varVal, fieldRefs, generationChain);
+                } else {
+                  final vName = varByPosition[varVal];
+                  resolvedSyntax = vName != null
+                      ? '@$vName'
+                      : _resolveFieldRef('0', varVal, fieldRefs, generationChain);
+                }
+              }
               rawSyntax = resolvedSyntax;
             }
           }
@@ -878,7 +956,7 @@ class XmlParserService {
         }
       }
 
-      // Gene - Dec 4, 2026: Map Select FieldIDs so Direct SQL <OUTARG Variable="..."/> resolves through DataView selects.
+      // Gene - Dec 4, 2026: Resolve Direct SQL <OUTARG Variable="..."/> by 1-based DataView Select position (with FieldID fallback).
       final selectByFieldId = <String, _SelectRecord>{
         for (final r in records)
           if (r.fieldId.isNotEmpty) r.fieldId: r,
@@ -894,10 +972,13 @@ class XmlParserService {
         var outIdx = 1;
         for (final arg in outArgNodes) {
           final variable = arg.getAttribute('Variable') ?? '$outIdx';
-          final sel = selectByFieldId[variable];
+          final pos = int.tryParse(variable);
+          final sel = (pos != null && pos >= 1 && pos <= records.length)
+              ? records[pos - 1]
+              : selectByFieldId[variable];
           final varKey = sel != null && !sel.isRealColumn ? sel.colVal : variable;
           final varName = (sel != null && sel.isRealColumn)
-              ? (columnByField[variable]?.colName ?? 'Col_$outIdx')
+              ? (columnByField[sel.fieldId]?.colName ?? 'Col_$outIdx')
               : (varByPosition[varKey] ??
                   varByIsn[varKey] ??
                   varByPosition[variable] ??
@@ -990,9 +1071,13 @@ class XmlParserService {
       sqlWhereClause: sqlWhereClause,
       assignments: assignments,
       externalTables: {
-        if (SchemaService.isExternalTable(mainTableObj)) mainTableName,
+        // Gene - Dec 4, 2026: Only report external tables whose schema could not be loaded via Comps.xml <MciFile>.
+        if (SchemaService.isExternalTable(mainTableObj) && !schemaService.hasTableSchema(mainTableObj))
+          mainTableName,
         for (final join in joins)
-          if (SchemaService.isExternalTable(join.targetTableObj)) join.targetTableName,
+          if (SchemaService.isExternalTable(join.targetTableObj) &&
+              !schemaService.hasTableSchema(join.targetTableObj))
+            join.targetTableName,
       }.toList(),
       initialMode: informationNode?.findElements('InitialMode').firstOrNull?.getAttribute('val') ?? '',
       orderBy: orderBy,
@@ -1001,6 +1086,7 @@ class XmlParserService {
       directSql: directSql,
       taskRangeExpression: taskRangeExpression,
       locateConditions: locateConditions,
+      magicSqlWhere: magicSqlWhere,
     );
   }
 
@@ -1121,7 +1207,13 @@ class XmlParserService {
             final mode = op.getAttribute('Mode') ?? 'R';
             final indexId = op.getAttribute('Key') ?? '';
             final linkedName = schemaService.getTableName(linkedObj);
-            final linkedAlias = _allocateAlias(linkedName, aliasCounts);
+            // Gene - Dec 4, 2026: Prefer developer-specified <DBNAME val="..."/> alias when present and guard Parent on LNK/@FieldID.
+            final dbName = op.findElements('DBNAME').firstOrNull?.getAttribute('val') ?? '';
+            final aliasBase = dbName.trim().isNotEmpty ? _sanitiseName(dbName) : linkedName;
+            final linkedAlias = _allocateAlias(aliasBase, aliasCounts);
+            final lnkParent = op.getAttribute('Parent') ?? '';
+            final returnFieldId =
+                (lnkParent.isEmpty || lnkParent == '0') ? (op.getAttribute('FieldID') ?? '') : '';
 
             joins.add(TableJoin(
               joinType: _joinTypeForMode(mode),
@@ -1142,7 +1234,7 @@ class XmlParserService {
               ],
               descending: op.getAttribute('Direction') == 'D',
               isSqlSource: linkedObj.isEmpty || schemaService.isSqlTable(linkedObj),
-              returnFieldId: op.getAttribute('FieldID') ?? '',
+              returnFieldId: returnFieldId,
             ));
             currentJoinIndex = joins.length - 1;
             if (lnkCond.expId.isNotEmpty) {
@@ -1405,10 +1497,17 @@ class XmlParserService {
 
       switch (code) {
         case '1':
-          buffer.write(_resolveFieldRef(parent, varIsn, fieldRefs, generationChain));
+          // Gene - Dec 4, 2026: Emit a SQL comment when a SQL_WHERE_U token is missing VAR_ISN.
+          if (varIsn.isEmpty) {
+            buffer.write('/* missing variable */');
+          } else {
+            buffer.write(_resolveFieldRef(parent, varIsn, fieldRefs, generationChain));
+          }
           break;
         case '2':
-          if (parent == '0' || parent.isEmpty) {
+          if (varIsn.isEmpty) {
+            buffer.write('/* missing column */');
+          } else if (parent == '0' || parent.isEmpty) {
             final column = columnByField[varIsn];
             if (column != null) {
               buffer.write('[${column.tableName}].[${column.colName}]');
@@ -1527,16 +1626,77 @@ class XmlParserService {
     if (level == 0) {
       final ref = fieldRefs[fieldId];
       if (ref != null) return ref;
+      return '@Param_$fieldId';
     } else if (level - 1 < generationChain.length) {
       final ancestor = generationChain[level - 1][fieldId];
       if (ancestor != null) return ancestor.ref;
     }
 
-    // Unresolvable generations happen when a task references a field of an
-    // ancestor that is not part of this file.
-    final global = _mainProgramGlobals[fieldId];
-    if (global != null) return '@${global.name}';
-    return '@Param_$fieldId';
+    // Gene - Dec 4, 2026: Unresolvable ancestor generations come from an external caller, never Main Program globals.
+    return '@Caller_${level}_$fieldId';
+  }
+
+  // Gene - Dec 4, 2026: Inline ExpCalc('N'EXP) expressions by Expression/@id (with 1-based position fallback).
+  static final RegExp _expCalcPattern =
+      RegExp(r"\bExpCalc\s*\(\s*'(\d+)'EXP\s*\)", caseSensitive: false);
+
+  static String _expandExpCalc(
+    String syntax,
+    Map<String, String> expById,
+    Map<String, String> expMap,
+    Set<String> visited,
+  ) {
+    if (syntax.isEmpty || (expById.isEmpty && expMap.isEmpty) || !syntax.toUpperCase().contains('EXPCALC')) {
+      return syntax;
+    }
+    return syntax.replaceAllMapped(_expCalcPattern, (match) {
+      final id = match.group(1)!;
+      if (visited.contains(id)) return match.group(0)!;
+      final target = expById[id] ?? expMap[id];
+      if (target == null) return match.group(0)!;
+      final expanded = _expandExpCalc(target, expById, expMap, {...visited, id});
+      return '($expanded)';
+    });
+  }
+
+  // Gene - Dec 4, 2026: Simplify negated/doubled Link Return Code predicates (e.g. NOT(([t].[c] IS NOT NULL)) -> ([t].[c] IS NULL)).
+  static String _simplifyLinkReturnPredicates(String expr) {
+    return expr.replaceAllMapped(
+      RegExp(r'\bNOT\s*\(\s*\(([^()]+?\bIS\s+NOT\s+NULL)\)\s*\)', caseSensitive: false),
+      (m) {
+        final inner = m.group(1)!.replaceFirst(
+          RegExp(r'\bIS\s+NOT\s+NULL\b', caseSensitive: false),
+          'IS NULL',
+        );
+        return '($inner)';
+      },
+    );
+  }
+
+  static String _stripOuterDoubleParens(String expr) {
+    var s = expr.trim();
+    while (s.startsWith('(') && s.endsWith(')') && _endOfBalancedParens(s, 0) == s.length) {
+      final inner = s.substring(1, s.length - 1).trim();
+      if (inner.startsWith('(') && inner.endsWith(')') && _endOfBalancedParens(inner, 0) == inner.length) {
+        s = inner;
+      } else {
+        break;
+      }
+    }
+    return s;
+  }
+
+  static String? _negateSimpleIsNotNull(String expr) {
+    final s = _stripOuterDoubleParens(expr);
+    final m = RegExp(r'^\(?\s*([^()]+?)\s+IS\s+NOT\s+NULL\s*\)?$', caseSensitive: false).firstMatch(s);
+    if (m != null) {
+      return '(${m.group(1)!.trim()} IS NULL)';
+    }
+    final mNull = RegExp(r'^\(?\s*([^()]+?)\s+IS\s+NULL\s*\)?$', caseSensitive: false).firstMatch(s);
+    if (mNull != null) {
+      return '(${mNull.group(1)!.trim()} IS NOT NULL)';
+    }
+    return null;
   }
 
   /// Rewrites `{generation,field}` references into SQL. Generation 0 is the
@@ -1544,9 +1704,12 @@ class XmlParserService {
   String _resolveExpression(
     String expSyntax,
     Map<String, String> fieldRefs,
-    List<Map<String, _AncestorField>> generationChain,
-  ) {
-    final resolved = expSyntax.replaceAllMapped(RegExp(r'\{(\d+)\s*,\s*(\d+)\}'), (match) {
+    List<Map<String, _AncestorField>> generationChain, {
+    Map<String, String> expById = const {},
+    Map<String, String> expMap = const {},
+  }) {
+    final expanded = _expandExpCalc(expSyntax, expById, expMap, const {});
+    final resolved = expanded.replaceAllMapped(RegExp(r'\{(\d+)\s*,\s*(\d+)\}'), (match) {
       return _resolveFieldRef(
         match.group(1)!,
         match.group(2)!,
@@ -1704,10 +1867,74 @@ class XmlParserService {
         if (a.length == 2) return 'TRY_CAST(${a[0]} AS DECIMAL(18, 4))';
         break;
       case 'DSTR':
-        if (a.length == 2) return 'CONVERT(NVARCHAR(50), ${a[0]}, 103)';
+        if (a.length == 2) {
+          // Gene - Dec 4, 2026: Map UniPaaS DStr picture formats to exact SQL Server CONVERT styles.
+          final picArg = a[1].trim();
+          final pic = (picArg.startsWith("'") && picArg.endsWith("'") && picArg.length >= 2)
+              ? picArg.substring(1, picArg.length - 1).trim().toUpperCase()
+              : '';
+          switch (pic) {
+            case 'YYYY-MM-DD':
+              return 'CONVERT(VARCHAR(10), ${a[0]}, 23)';
+            case 'YYYYMMDD':
+              return 'CONVERT(VARCHAR(8), ${a[0]}, 112)';
+            case 'DD/MM/YYYY':
+            case '##/##/####':
+              return 'CONVERT(VARCHAR(10), ${a[0]}, 103)';
+            case 'YYYY/MM/DD':
+              return 'CONVERT(VARCHAR(10), ${a[0]}, 111)';
+            case 'DD-MM-YYYY':
+              return 'CONVERT(VARCHAR(10), ${a[0]}, 105)';
+            case 'DD/MM/YY':
+              return 'CONVERT(VARCHAR(8), ${a[0]}, 3)';
+            case 'DD-MM-YY':
+              return 'CONVERT(VARCHAR(8), ${a[0]}, 5)';
+            case 'YYMMDD':
+              return 'CONVERT(VARCHAR(6), ${a[0]}, 12)';
+            case 'MM/DD/YYYY':
+              return 'CONVERT(VARCHAR(10), ${a[0]}, 101)';
+            case 'YYYY':
+              return 'CONVERT(VARCHAR(4), YEAR(${a[0]}))';
+            default:
+              return 'CONVERT(NVARCHAR(50), ${a[0]}, 103)';
+          }
+        }
         break;
       case 'DVAL':
         if (a.length == 2) return 'TRY_CONVERT(DATETIME, ${a[0]}, 103)';
+        break;
+      case 'GETPARAM':
+        // Gene - Dec 4, 2026: Convert GetParam('Name') to @gp_Name parameter identifier.
+        if (a.length == 1) {
+          final arg = a[0].trim();
+          if (arg.startsWith("'") && arg.endsWith("'") && arg.length >= 2) {
+            final paramBody = arg.substring(1, arg.length - 1).trim();
+            if (paramBody.isNotEmpty) {
+              return '@gp_${_sanitiseName(paramBody)}';
+            }
+          }
+        }
+        break;
+      case 'DOW':
+        if (a.length == 1) return 'DATEPART(WEEKDAY, ${a[0]})';
+        break;
+      case 'ASCIICHR':
+        if (a.length == 1) return 'CHAR(${a[0]})';
+        break;
+      case 'ASCIIVAL':
+        if (a.length == 1) return 'ASCII(${a[0]})';
+        break;
+      case 'ADDTIME':
+        if (a.length == 4) {
+          var res = a[0];
+          if (a[1] != '0') res = 'DATEADD(HOUR, ${a[1]}, $res)';
+          if (a[2] != '0') res = 'DATEADD(MINUTE, ${a[2]}, $res)';
+          if (a[3] != '0') res = 'DATEADD(SECOND, ${a[3]}, $res)';
+          return res;
+        }
+        break;
+      case 'TSTR':
+        if (a.length == 2) return 'CONVERT(NVARCHAR(50), ${a[0]}, 108)';
         break;
       case 'ADDDATE':
         if (a.length == 4) {
@@ -1891,13 +2118,13 @@ class XmlParserService {
       case 'LOG':
         return body.toUpperCase() == 'TRUE' ? '1' : '0';
       case 'DATE':
-        // uniPaaS uses 00/00/0000 and 01/01/1901 as its null date sentinels.
-        if (body.isEmpty ||
-            body.startsWith('00/00/') ||
+        // Gene - Dec 4, 2026: UniPaaS zero/sentinel dates (01/01/1901, 00/00/0000) represent 1901-01-01 in SQL Server, not NULL.
+        if (body.isEmpty) return 'NULL';
+        if (body.startsWith('00/00/') ||
             body == '01/01/1901' ||
             body == '1901-01-01' ||
             body == '1901/01/01') {
-          return 'NULL';
+          return "CONVERT(DATETIME, '1901-01-01', 120)";
         }
         // Gene - Dec 4, 2026: Handle ISO yyyy-mm-dd (120), US mm/dd/yyyy (101), and default dd/mm/yyyy (103) date literals.
         if (RegExp(r'^\d{4}[-/]\d{2}[-/]\d{2}$').hasMatch(body)) {
