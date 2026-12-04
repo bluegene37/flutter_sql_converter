@@ -6,6 +6,8 @@ import 'dart:isolate';
 import 'package:xml/xml.dart';
 
 import '../models/schema_relationship.dart';
+// Gene - Dec, 4, 2026: Use Rust relationship scanner and fingerprint helper when available
+import 'native_xml_scanner.dart';
 import 'schema_service.dart';
 
 /// What one program file contributed to the relationship set.
@@ -323,8 +325,40 @@ class RelationshipScannerService {
   /// fingerprint it was scanned under, and null otherwise. Never falls back to
   /// a sweep: a null answer is the caller's cue to offer a scan rather than
   /// start one behind the user's back.
+  // Previous implementation:
+  // Future<SchemaGraph?> loadCachedGraph(String directory) async {
+  //   try {
+  //     final dir = Directory(directory);
+  //     if (!await dir.exists()) return null;
+  //
+  //     final entries = await dir
+  //         .list()
+  //         .where((e) => e is File && e.path.toLowerCase().endsWith('.xml'))
+  //         .cast<File>()
+  //         .toList();
+  //     if (entries.isEmpty) return null;
+  //
+  //     return await _readCache(directory, await _fingerprint(entries));
+  //   } catch (_) {
+  //     return null;
+  //   }
+  // }
+
+  // Gene - Dec, 4, 2026: Check directory fingerprint in Rust before falling back to Dart
   Future<SchemaGraph?> loadCachedGraph(String directory) async {
     try {
+      final nativeFp = await NativeXmlScanner.computeFingerprint(
+        directory,
+        formatVersion: _cacheFormatVersion,
+        includeParentProgramHeaders: false,
+      );
+      if (nativeFp != null) {
+        if (nativeFp.isEmpty || nativeFp == 'v$_cacheFormatVersion:0:0:0') {
+          return null;
+        }
+        return await _readCache(directory, nativeFp);
+      }
+
       final dir = Directory(directory);
       if (!await dir.exists()) return null;
 
@@ -341,6 +375,133 @@ class RelationshipScannerService {
     }
   }
 
+  // Previous implementation:
+  // Future<RelationshipScanResult> scanDirectory(
+  //   String directory,
+  //   SchemaService schema, {
+  //   void Function(int done, int total)? onProgress,
+  //   bool useCache = true,
+  // }) async {
+  //   final stopwatch = Stopwatch()..start();
+  //
+  //   final dir = Directory(directory);
+  //   if (!await dir.exists()) {
+  //     return RelationshipScanResult(
+  //       graph: SchemaGraph.empty,
+  //       filesScanned: 0,
+  //       filesFailed: 0,
+  //       duration: stopwatch.elapsed,
+  //       fromCache: false,
+  //     );
+  //   }
+  //
+  //   final entries = await dir
+  //       .list()
+  //       .where((e) => e is File && e.path.toLowerCase().endsWith('.xml'))
+  //       .cast<File>()
+  //       .toList();
+  //
+  //   final fingerprint = await _fingerprint(entries);
+  //   if (useCache) {
+  //     final cached = await _readCache(directory, fingerprint);
+  //     if (cached != null) {
+  //       return RelationshipScanResult(
+  //         graph: cached,
+  //         filesScanned: entries.where((f) => _programFile.hasMatch(f.path)).length,
+  //         filesFailed: 0,
+  //         duration: stopwatch.elapsed,
+  //         fromCache: true,
+  //       );
+  //     }
+  //   }
+  //
+  //   final paths = [
+  //     for (final file in entries)
+  //       if (_programFile.hasMatch(file.path)) file.path,
+  //   ]..sort();
+  //
+  //   if (paths.isEmpty) {
+  //     return RelationshipScanResult(
+  //       graph: SchemaGraph.empty,
+  //       filesScanned: 0,
+  //       filesFailed: 0,
+  //       duration: stopwatch.elapsed,
+  //       fromCache: false,
+  //     );
+  //   }
+  //
+  //   final raw = <String, Set<String>>{};
+  //   final programFiles = <String, String>{};
+  //   var failed = 0;
+  //   var done = 0;
+  //
+  //   final chunks = _chunk(paths, _workerCount);
+  //   final port = ReceivePort();
+  //   var outstanding = chunks.length;
+  //   final finished = Completer<void>();
+  //
+  //   port.listen((message) {
+  //     if (message is List && message.isNotEmpty && message[0] == 'progress') {
+  //       done += message[1] as int;
+  //       onProgress?.call(done, paths.length);
+  //       return;
+  //     }
+  //
+  //     if (message is List && message.isNotEmpty && message[0] == 'done') {
+  //       final partial = message[1] as Map;
+  //       partial.forEach((key, programs) {
+  //         raw
+  //             .putIfAbsent(key as String, () => <String>{})
+  //             .addAll((programs as List).cast<String>());
+  //       });
+  //       (message[2] as Map).forEach((name, file) {
+  //         programFiles.putIfAbsent(name as String, () => file as String);
+  //       });
+  //       failed += message[3] as int;
+  //     } else {
+  //       // An uncaught error in a worker arrives here as [error, stack]; the
+  //       // chunk is lost but the rest of the scan still completes.
+  //       failed += 1;
+  //     }
+  //
+  //     outstanding -= 1;
+  //     if (outstanding == 0 && !finished.isCompleted) {
+  //       port.close();
+  //       finished.complete();
+  //     }
+  //   });
+  //
+  //   try {
+  //     for (final chunk in chunks) {
+  //       await Isolate.spawn(
+  //         _scanWorker,
+  //         [port.sendPort, chunk],
+  //         onError: port.sendPort,
+  //         errorsAreFatal: true,
+  //       );
+  //     }
+  //
+  //     await finished.future;
+  //   } finally {
+  //     // If a spawn throws part-way through, the workers already running would
+  //     // otherwise keep the port — and this scan — alive forever.
+  //     port.close();
+  //   }
+  //
+  //   final graph =
+  //       RelationshipScanner.resolve(raw, schema, programFiles: programFiles);
+  //   await _writeCache(directory, fingerprint, graph);
+  //
+  //   return RelationshipScanResult(
+  //     graph: graph,
+  //     filesScanned: paths.length,
+  //     filesFailed: failed,
+  //     duration: stopwatch.elapsed,
+  //     fromCache: false,
+  //   );
+  // }
+
+  // Gene - Dec, 4, 2026: Run relationship scan in parallel Rust when available, keeping Dart isolates as fallback
   Future<RelationshipScanResult> scanDirectory(
     String directory,
     SchemaService schema, {
@@ -358,6 +519,63 @@ class RelationshipScannerService {
         duration: stopwatch.elapsed,
         fromCache: false,
       );
+    }
+
+    if (NativeXmlScanner.isAvailable) {
+      if (useCache) {
+        final nativeFp = await NativeXmlScanner.computeFingerprint(
+          directory,
+          formatVersion: _cacheFormatVersion,
+          includeParentProgramHeaders: false,
+        );
+        if (nativeFp != null &&
+            nativeFp.isNotEmpty &&
+            nativeFp != 'v$_cacheFormatVersion:0:0:0') {
+          final cached = await _readCache(directory, nativeFp);
+          if (cached != null) {
+            final prgCount = await dir
+                .list()
+                .where((e) => e is File && _programFile.hasMatch(e.path))
+                .length;
+            return RelationshipScanResult(
+              graph: cached,
+              filesScanned: prgCount,
+              filesFailed: 0,
+              duration: stopwatch.elapsed,
+              fromCache: true,
+            );
+          }
+        }
+      }
+
+      final nativeScan = await NativeXmlScanner.scanRelationships(
+        directory,
+        onProgress: onProgress,
+      );
+      if (nativeScan != null) {
+        if (nativeScan.filesScanned == 0) {
+          return RelationshipScanResult(
+            graph: SchemaGraph.empty,
+            filesScanned: 0,
+            filesFailed: 0,
+            duration: stopwatch.elapsed,
+            fromCache: false,
+          );
+        }
+        final graph = RelationshipScanner.resolve(
+          nativeScan.raw,
+          schema,
+          programFiles: nativeScan.programFiles,
+        );
+        await _writeCache(directory, nativeScan.fingerprint, graph);
+        return RelationshipScanResult(
+          graph: graph,
+          filesScanned: nativeScan.filesScanned,
+          filesFailed: nativeScan.filesFailed,
+          duration: stopwatch.elapsed,
+          fromCache: false,
+        );
+      }
     }
 
     final entries = await dir

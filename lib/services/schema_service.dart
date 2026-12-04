@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
 import '../models/unipaas_models.dart';
+// Gene - Dec, 4, 2026: Use Rust streaming parser for DataSources.xml when available
+import 'native_xml_scanner.dart';
 
 /// Connections that are not backed by a real SQL server. Tasks whose main
 /// source lives on one of these cannot be turned into a runnable query.
@@ -345,6 +347,29 @@ class SchemaService {
 
   /// Parses DataSources.xml as an event stream. The file runs to ~19 MB, which
   /// is large enough that building a full document tree is wasteful.
+  // Previous implementation:
+  // Future<void> loadDataSourcesXml(String xmlFilePath) async {
+  //   if (_loadedDataSourcesPaths.contains(xmlFilePath)) return;
+  //   final file = File(xmlFilePath);
+  //   if (!await file.exists()) return;
+  //   _loadedDataSourcesPaths.add(xmlFilePath);
+  //
+  //   // Gene - Dec 4, 2026: Ensure sibling Models.xml is loaded before resolving DataSources column types.
+  //   final siblingModels = File('${file.parent.path}/Models.xml');
+  //   if (await siblingModels.exists()) {
+  //     await loadModelsXml(siblingModels.path);
+  //   }
+  //
+  //   try {
+  //     final xml = await file.readAsString();
+  //     _consumeDataSourceEvents(parseEvents(xml));
+  //   } catch (e) {
+  //     // ignore: avoid_print
+  //     print('Error parsing DataSources.xml: $e');
+  //   }
+  // }
+
+  // Gene - Dec, 4, 2026: Parse DataSources.xml in Rust on a background isolate when available
   Future<void> loadDataSourcesXml(String xmlFilePath) async {
     if (_loadedDataSourcesPaths.contains(xmlFilePath)) return;
     final file = File(xmlFilePath);
@@ -358,11 +383,74 @@ class SchemaService {
     }
 
     try {
+      final nativeTables =
+          await NativeXmlScanner.parseDataSourcesFile(xmlFilePath);
+      if (nativeTables != null) {
+        _hydrateTablesFromNative(nativeTables);
+        return;
+      }
       final xml = await file.readAsString();
       _consumeDataSourceEvents(parseEvents(xml));
     } catch (e) {
       // ignore: avoid_print
       print('Error parsing DataSources.xml: $e');
+    }
+  }
+
+  void _hydrateTablesFromNative(List<NativeRawDataSourceTable> rawTables) {
+    for (final raw in rawTables) {
+      final columnsByIsn = <String, SchemaColumn>{};
+      final columnsInOrder = <SchemaColumn>[];
+      for (final col in raw.columns) {
+        _commitColumn(
+          columnsByIsn,
+          columnsInOrder,
+          col.id,
+          col.name,
+          col.dbName,
+          resolveFieldSqlType(
+            attrObj: col.attrObj,
+            picture: col.picture,
+            whole: col.whole,
+            dec: col.dec,
+            size: col.size,
+            modelObj: col.modelObj,
+            modelComp: col.modelComp,
+          ),
+          allowsNull: col.allowsNull,
+        );
+      }
+
+      final indexesById = <String, SchemaIndex>{};
+      final indexesInOrder = <SchemaIndex>[];
+      for (final ix in raw.indexes) {
+        final built = SchemaIndex(
+          id: ix.id,
+          name: ix.name,
+          segments: [
+            for (final seg in ix.segments)
+              IndexSegment(
+                columnIsn: seg.columnIsn,
+                descending: seg.descending,
+              ),
+          ],
+          unique: ix.unique,
+        );
+        indexesById[ix.id] = built;
+        indexesInOrder.add(built);
+      }
+
+      _tables[raw.id] = SchemaTable(
+        id: raw.id,
+        name: raw.name,
+        physicalName: raw.physicalName.isNotEmpty ? raw.physicalName : raw.name,
+        dataSource: raw.dataSource,
+        isView: raw.isView,
+        columnsByIsn: columnsByIsn,
+        columnsInOrder: columnsInOrder,
+        indexesById: indexesById,
+        indexesInOrder: indexesInOrder,
+      );
     }
   }
 

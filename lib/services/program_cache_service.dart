@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+// Gene - Dec, 4, 2026: Offload cache serialization and use Rust scanner for directory fingerprinting
+import 'dart:isolate';
 
 import '../models/unipaas_models.dart';
+import 'native_xml_scanner.dart';
 
 /// Cached program scan results and metadata for a specific directory.
 class ProgramCacheData {
@@ -38,7 +41,59 @@ class ProgramCacheService {
   /// Quickly computes a lightweight fingerprint of all XML files in [directory]
   /// using file counts, total file sizes, and newest modification times.
   /// This takes ~20-40ms even for thousands of files and does not read file contents.
+  // Previous implementation:
+  // Future<String> computeFingerprint(String directory) async {
+  //   final dir = Directory(directory);
+  //   if (!await dir.exists()) return '';
+  //
+  //   try {
+  //     final entries = await dir
+  //         .list()
+  //         .where((e) => e is File && e.path.toLowerCase().endsWith('.xml'))
+  //         .cast<File>()
+  //         .toList();
+  //
+  //     if (entries.isEmpty) return '';
+  //
+  //     var totalSize = 0;
+  //     var newest = 0;
+  //
+  //     for (final file in entries) {
+  //       try {
+  //         final stat = await file.stat();
+  //         totalSize += stat.size;
+  //         final modified = stat.modified.millisecondsSinceEpoch;
+  //         if (modified > newest) newest = modified;
+  //       } catch (_) {}
+  //     }
+  //
+  //     // Also check ProgramHeaders.xml in parent if present
+  //     final parentDir = dir.parent;
+  //     final parentHeaders = File('${parentDir.path}/ProgramHeaders.xml');
+  //     if (await parentHeaders.exists()) {
+  //       try {
+  //         final stat = await parentHeaders.stat();
+  //         totalSize += stat.size;
+  //         final modified = stat.modified.millisecondsSinceEpoch;
+  //         if (modified > newest) newest = modified;
+  //       } catch (_) {}
+  //     }
+  //
+  //     return 'v$_cacheFormatVersion:${entries.length}:$totalSize:$newest';
+  //   } catch (_) {
+  //     return '';
+  //   }
+  // }
+
+  // Gene - Dec, 4, 2026: Try Rust fingerprint first and fall back to Dart if native lib is unavailable
   Future<String> computeFingerprint(String directory) async {
+    final nativeFp = await NativeXmlScanner.computeFingerprint(
+      directory,
+      formatVersion: _cacheFormatVersion,
+      includeParentProgramHeaders: true,
+    );
+    if (nativeFp != null) return nativeFp;
+
     final dir = Directory(directory);
     if (!await dir.exists()) return '';
 
@@ -118,6 +173,30 @@ class ProgramCacheService {
   }
 
   /// Writes [programs] and directory [fingerprint] to disk cache.
+  // Previous implementation:
+  // Future<void> writeCache(
+  //   String directory,
+  //   String fingerprint,
+  //   List<ProgramMetadata> programs,
+  // ) async {
+  //   if (directory.trim().isEmpty || programs.isEmpty) return;
+  //   try {
+  //     final file = File(cacheFilePath);
+  //     final data = {
+  //       'directory': directory,
+  //       'fingerprint': fingerprint,
+  //       'scannedAt': DateTime.now().toIso8601String(),
+  //       'programs': programs.map((p) => p.toJson()).toList(),
+  //     };
+  //     await file.writeAsString(json.encode(data), flush: true);
+  //   } catch (e) {
+  //     // Non-fatal: missing cache only means scanning again next launch
+  //     // ignore: avoid_print
+  //     print('Warning: could not write program cache: $e');
+  //   }
+  // }
+
+  // Gene - Dec, 4, 2026: Offload large cache JSON encoding and disk write to a worker isolate
   Future<void> writeCache(
     String directory,
     String fingerprint,
@@ -125,14 +204,21 @@ class ProgramCacheService {
   ) async {
     if (directory.trim().isEmpty || programs.isEmpty) return;
     try {
-      final file = File(cacheFilePath);
-      final data = {
+      final serializedPrograms = programs.map((p) => p.toJson()).toList();
+      final payload = {
         'directory': directory,
         'fingerprint': fingerprint,
         'scannedAt': DateTime.now().toIso8601String(),
-        'programs': programs.map((p) => p.toJson()).toList(),
+        'programs': serializedPrograms,
       };
-      await file.writeAsString(json.encode(data), flush: true);
+      final path = cacheFilePath;
+      if (programs.length > 200) {
+        await Isolate.run(() {
+          File(path).writeAsStringSync(json.encode(payload), flush: true);
+        });
+      } else {
+        await File(path).writeAsString(json.encode(payload), flush: true);
+      }
     } catch (e) {
       // Non-fatal: missing cache only means scanning again next launch
       // ignore: avoid_print

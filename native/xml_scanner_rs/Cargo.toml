@@ -1,0 +1,20 @@
+[package]
+name = "xml_scanner_rs"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "xml_scanner_rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+memchr = "2.7"
+quick-xml = "0.37"
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

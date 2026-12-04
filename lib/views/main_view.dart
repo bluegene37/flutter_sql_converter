@@ -9,6 +9,8 @@ import '../app_info.dart';
 import '../models/schema_relationship.dart';
 import '../models/unipaas_models.dart';
 import '../services/program_cache_service.dart';
+// Gene - Dec, 4, 2026: Use Rust directory scanner for initial folder scans
+import '../services/native_xml_scanner.dart';
 import '../services/relationship_scanner_service.dart';
 import '../services/schema_service.dart';
 import '../services/xml_parser_service.dart';
@@ -375,112 +377,277 @@ class _MainViewState extends State<MainView> {
       return;
     }
 
-    final files = await dir
-        .list()
-        .where((e) => e is File && e.path.toLowerCase().endsWith('.xml'))
-        .cast<File>()
-        .toList();
-
-    if (files.isEmpty) {
-      setState(() => _isLoading = false);
-      if (mounted) {
-        final colors = AppColors.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.warning_amber_outlined, color: Colors.amberAccent, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'No .xml files found in $targetDir',
-                    style: GoogleFonts.inter(
-                      color: colors.snackbarText,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: colors.snackbarBg,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-      return;
-    }
-
     final existingByFilename = <String, ProgramMetadata>{};
     for (final p in _schemaService.programs) {
       existingByFilename[p.filename.toLowerCase()] = p;
     }
 
-    final scannedPrograms = await Future.wait(
-      files.map((file) async {
-        final filename = file.uri.pathSegments.last;
-        bool hasTables = false;
-        try {
-          final content = await file.readAsString();
-          final dbMatches = RegExp(
-            r'<(?:DB|DataObject)\s+[^>]*?obj="([^"]+)"',
-          ).allMatches(content);
-          final hasValidDb = dbMatches.any(
-            (m) => m.group(1) != '0' && m.group(1)!.isNotEmpty,
-          );
-          final hasLnk = content.contains('<LNK ');
-          final hasDirectSql = content.contains('<SQL_FORM') ||
-              content.contains('<SQL val="Y"') ||
-              content.contains("<SQL val='Y'");
-          hasTables = hasValidDb || hasLnk || hasDirectSql;
-        } catch (_) {
-          hasTables = true;
-        }
+    // Previous implementation:
+    // final files = await dir
+    //     .list()
+    //     .where((e) => e is File && e.path.toLowerCase().endsWith('.xml'))
+    //     .cast<File>()
+    //     .toList();
+    //
+    // if (files.isEmpty) {
+    //   setState(() => _isLoading = false);
+    //   if (mounted) {
+    //     final colors = AppColors.of(context);
+    //     ScaffoldMessenger.of(context).showSnackBar(
+    //       SnackBar(
+    //         content: Row(
+    //           children: [
+    //             const Icon(Icons.warning_amber_outlined, color: Colors.amberAccent, size: 18),
+    //             const SizedBox(width: 8),
+    //             Expanded(
+    //               child: Text(
+    //                 'No .xml files found in $targetDir',
+    //                 style: GoogleFonts.inter(
+    //                   color: colors.snackbarText,
+    //                   fontSize: 13,
+    //                   fontWeight: FontWeight.w500,
+    //                 ),
+    //               ),
+    //             ),
+    //           ],
+    //         ),
+    //         backgroundColor: colors.snackbarBg,
+    //         behavior: SnackBarBehavior.floating,
+    //         duration: const Duration(seconds: 4),
+    //       ),
+    //     );
+    //   }
+    //   return;
+    // }
+    //
+    // final scannedPrograms = await Future.wait(
+    //   files.map((file) async {
+    //     final filename = file.uri.pathSegments.last;
+    //     bool hasTables = false;
+    //     try {
+    //       final content = await file.readAsString();
+    //       final dbMatches = RegExp(
+    //         r'<(?:DB|DataObject)\s+[^>]*?obj="([^"]+)"',
+    //       ).allMatches(content);
+    //       final hasValidDb = dbMatches.any(
+    //         (m) => m.group(1) != '0' && m.group(1)!.isNotEmpty,
+    //       );
+    //       final hasLnk = content.contains('<LNK ');
+    //       final hasDirectSql = content.contains('<SQL_FORM') ||
+    //           content.contains('<SQL val="Y"') ||
+    //           content.contains("<SQL val='Y'");
+    //       hasTables = hasValidDb || hasLnk || hasDirectSql;
+    //     } catch (_) {
+    //       hasTables = true;
+    //     }
+    //
+    //     if (existingByFilename.containsKey(filename.toLowerCase())) {
+    //       return existingByFilename[filename.toLowerCase()]!.copyWith(
+    //         hasTables: hasTables,
+    //       );
+    //     } else {
+    //       final idMatch = RegExp(
+    //         r'Prg_(\d+)\.xml',
+    //         caseSensitive: false,
+    //       ).firstMatch(filename);
+    //       final progId = idMatch?.group(1) ?? filename.replaceAll('.xml', '');
+    //       return ProgramMetadata(
+    //         id: progId,
+    //         filename: filename,
+    //         name: 'Program $progId',
+    //         parameters: [],
+    //         hasTables: hasTables,
+    //       );
+    //     }
+    //   }),
+    // );
+    //
+    // final orderMap = <String, int>{};
+    // for (final candidate in [
+    //   '$targetDir/ProgramHeaders.xml',
+    //   '$targetDir/source/ProgramHeaders.xml',
+    //   '${dir.parent.path}/ProgramHeaders.xml',
+    // ]) {
+    //   final f = File(candidate);
+    //   if (await f.exists()) {
+    //     try {
+    //       final content = await f.readAsString();
+    //       final matches = RegExp(
+    //         r'<Program>\s*<Header\s+[^>]*?id="([^"]+)"',
+    //       ).allMatches(content);
+    //       int idx = 0;
+    //       for (final m in matches) {
+    //         final id = m.group(1)!;
+    //         if (!orderMap.containsKey(id)) {
+    //           orderMap[id] = idx++;
+    //         }
+    //       }
+    //       if (orderMap.isNotEmpty) break;
+    //     } catch (_) {}
+    //   }
+    // }
 
-        if (existingByFilename.containsKey(filename.toLowerCase())) {
-          return existingByFilename[filename.toLowerCase()]!.copyWith(
-            hasTables: hasTables,
-          );
-        } else {
-          final idMatch = RegExp(
-            r'Prg_(\d+)\.xml',
-            caseSensitive: false,
-          ).firstMatch(filename);
-          final progId = idMatch?.group(1) ?? filename.replaceAll('.xml', '');
-          return ProgramMetadata(
-            id: progId,
-            filename: filename,
-            name: 'Program $progId',
-            parameters: [],
-            hasTables: hasTables,
-          );
-        }
-      }),
-    );
-
+    // Gene - Dec, 4, 2026: Scan XML files in parallel Rust when available, keeping Dart as fallback
+    final prgIdRegex = RegExp(r'Prg_(\d+)\.xml', caseSensitive: false);
+    final List<ProgramMetadata> scannedPrograms;
     final orderMap = <String, int>{};
-    for (final candidate in [
-      '$targetDir/ProgramHeaders.xml',
-      '$targetDir/source/ProgramHeaders.xml',
-      '${dir.parent.path}/ProgramHeaders.xml',
-    ]) {
-      final f = File(candidate);
-      if (await f.exists()) {
-        try {
-          final content = await f.readAsString();
-          final matches = RegExp(
-            r'<Program>\s*<Header\s+[^>]*?id="([^"]+)"',
-          ).allMatches(content);
-          int idx = 0;
-          for (final m in matches) {
-            final id = m.group(1)!;
-            if (!orderMap.containsKey(id)) {
-              orderMap[id] = idx++;
-            }
+    String? precomputedFingerprint;
+
+    final nativeScan = await NativeXmlScanner.scanSourceDirectory(targetDir);
+    if (nativeScan != null) {
+      if (nativeScan.files.isEmpty) {
+        setState(() => _isLoading = false);
+        if (mounted) {
+          final colors = AppColors.of(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.warning_amber_outlined, color: Colors.amberAccent, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'No .xml files found in $targetDir',
+                      style: GoogleFonts.inter(
+                        color: colors.snackbarText,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: colors.snackbarBg,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+        return;
+      }
+
+      precomputedFingerprint = nativeScan.fingerprint;
+      scannedPrograms = nativeScan.files.map((entry) {
+        final existing = existingByFilename[entry.filename.toLowerCase()];
+        if (existing != null) {
+          return existing.copyWith(
+            hasTables: entry.cloudEvicted ? existing.hasTables : entry.hasTables,
+          );
+        }
+        final idMatch = prgIdRegex.firstMatch(entry.filename);
+        final progId =
+            idMatch?.group(1) ?? entry.filename.replaceAll('.xml', '');
+        return ProgramMetadata(
+          id: progId,
+          filename: entry.filename,
+          name: 'Program $progId',
+          parameters: [],
+          hasTables: entry.hasTables,
+        );
+      }).toList();
+
+      for (var i = 0; i < nativeScan.programOrder.length; i++) {
+        orderMap[nativeScan.programOrder[i]] = i;
+      }
+    } else {
+      final files = await dir
+          .list()
+          .where((e) => e is File && e.path.toLowerCase().endsWith('.xml'))
+          .cast<File>()
+          .toList();
+
+      if (files.isEmpty) {
+        setState(() => _isLoading = false);
+        if (mounted) {
+          final colors = AppColors.of(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.warning_amber_outlined, color: Colors.amberAccent, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'No .xml files found in $targetDir',
+                      style: GoogleFonts.inter(
+                        color: colors.snackbarText,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: colors.snackbarBg,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+        return;
+      }
+
+      final dbAttrRegex = RegExp(r'<(?:DB|DataObject)\s+[^>]*?obj="([^"]+)"');
+      scannedPrograms = await Future.wait(
+        files.map((file) async {
+          final filename = file.uri.pathSegments.last;
+          bool hasTables = false;
+          try {
+            final content = await file.readAsString();
+            final dbMatches = dbAttrRegex.allMatches(content);
+            final hasValidDb = dbMatches.any(
+              (m) => m.group(1) != '0' && m.group(1)!.isNotEmpty,
+            );
+            final hasLnk = content.contains('<LNK ');
+            final hasDirectSql = content.contains('<SQL_FORM') ||
+                content.contains('<SQL val="Y"') ||
+                content.contains("<SQL val='Y'");
+            hasTables = hasValidDb || hasLnk || hasDirectSql;
+          } catch (_) {
+            hasTables = true;
           }
-          if (orderMap.isNotEmpty) break;
-        } catch (_) {}
+
+          if (existingByFilename.containsKey(filename.toLowerCase())) {
+            return existingByFilename[filename.toLowerCase()]!.copyWith(
+              hasTables: hasTables,
+            );
+          } else {
+            final idMatch = prgIdRegex.firstMatch(filename);
+            final progId = idMatch?.group(1) ?? filename.replaceAll('.xml', '');
+            return ProgramMetadata(
+              id: progId,
+              filename: filename,
+              name: 'Program $progId',
+              parameters: [],
+              hasTables: hasTables,
+            );
+          }
+        }),
+      );
+
+      final headerIdRegex = RegExp(
+        r'<Program>\s*<Header\s+[^>]*?id="([^"]+)"',
+      );
+      for (final candidate in [
+        '$targetDir/ProgramHeaders.xml',
+        '$targetDir/source/ProgramHeaders.xml',
+        '${dir.parent.path}/ProgramHeaders.xml',
+      ]) {
+        final f = File(candidate);
+        if (await f.exists()) {
+          try {
+            final content = await f.readAsString();
+            final matches = headerIdRegex.allMatches(content);
+            int idx = 0;
+            for (final m in matches) {
+              final id = m.group(1)!;
+              if (!orderMap.containsKey(id)) {
+                orderMap[id] = idx++;
+              }
+            }
+            if (orderMap.isNotEmpty) break;
+          } catch (_) {}
+        }
       }
     }
 
@@ -502,8 +669,20 @@ class _MainViewState extends State<MainView> {
     }
 
     // Save to disk cache for instant startup on next launch
+    // Previous implementation:
+    // try {
+    //   final fingerprint = await _programCacheService.computeFingerprint(targetDir);
+    //   await _programCacheService.writeCache(
+    //     targetDir,
+    //     fingerprint,
+    //     scannedPrograms,
+    //   );
+    // } catch (_) {}
+
+    // Gene - Dec, 4, 2026: Reuse fingerprint collected during the Rust directory scan
     try {
-      final fingerprint = await _programCacheService.computeFingerprint(targetDir);
+      final fingerprint = precomputedFingerprint ??
+          await _programCacheService.computeFingerprint(targetDir);
       await _programCacheService.writeCache(
         targetDir,
         fingerprint,

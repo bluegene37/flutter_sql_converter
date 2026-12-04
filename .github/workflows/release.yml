@@ -19,9 +19,22 @@ jobs:
         with:
           channel: stable
           cache: true
+      # Previous build steps:
+      # - run: flutter pub get
+      # - run: flutter test
+      # - run: flutter build windows --release
+
+      # Gene - Dec, 4, 2026: Install Rust toolchain and require native xml_scanner_rs during CI builds
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
       - run: flutter pub get
       - run: flutter test
+        env:
+          REQUIRE_RUST_SCANNER: "1"
       - run: flutter build windows --release
+        env:
+          REQUIRE_RUST_SCANNER: "1"
 
       # Code signing for application binary (if WINDOWS_CERT_BASE64 secret is configured)
       - name: Sign application binary
@@ -127,8 +140,18 @@ jobs:
         with:
           channel: stable
           cache: true
+      # Previous build steps:
+      # - run: flutter pub get
+      # - run: flutter test
+
+      # Gene - Dec, 4, 2026: Install arm64/x64 Rust targets and require native xml_scanner_rs in macOS CI
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - run: flutter pub get
       - run: flutter test
+        env:
+          REQUIRE_RUST_SCANNER: "1"
 
       # Set up macOS signing keychain (if MACOS_CERTIFICATE_BASE64 secret is configured)
       - name: Set up macOS code signing keychain
@@ -153,9 +176,21 @@ jobs:
           rm -f "$CERT_PATH"
 
       # Build and sign DMG (and notarize if credentials provided)
+      # Previous step:
+      # - name: Build and package macOS DMG
+      #   shell: bash
+      #   env:
+      #     NOTARY_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
+      #     NOTARY_APP_PASSWORD: ${{ secrets.MACOS_APP_SPECIFIC_PASSWORD }}
+      #     NOTARY_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
+      #   run: |
+      #     bash scripts/build_macos_dmg.sh
+
+      # Gene - Dec, 4, 2026: Enforce Rust xml_scanner_rs compilation in release DMG builds
       - name: Build and package macOS DMG
         shell: bash
         env:
+          REQUIRE_RUST_SCANNER: "1"
           NOTARY_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
           NOTARY_APP_PASSWORD: ${{ secrets.MACOS_APP_SPECIFIC_PASSWORD }}
           NOTARY_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}

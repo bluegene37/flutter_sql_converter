@@ -32,6 +32,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+# Gene - Dec, 4, 2026: Keep local Rust cargo build outputs out of git
+/native/xml_scanner_rs/target/
 
 # Symbolication related
 app.*.symbols
