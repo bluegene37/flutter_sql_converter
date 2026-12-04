@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'services/update/update_controller.dart';
+// Gene - Dec, 4, 2026: Pull light and dark theme surfaces from AppColors
+import 'theme/app_theme.dart';
 import 'views/main_view.dart';
 import 'widgets/update_gate.dart';
 
@@ -38,6 +40,10 @@ class _UniPaasConverterAppState extends State<UniPaasConverterApp> {
       title: 'MagicSoftSQL',
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
+      // Gene - Dec, 4, 2026: Wire MaterialApp ThemeData to neumorphic AppColors tokens
+      theme: _buildTheme(AppColors.light),
+      darkTheme: _buildTheme(AppColors.dark),
+      /*
       theme: ThemeData(
         brightness: Brightness.light,
         scaffoldBackgroundColor: const Color(0xFFF2EDE3),
@@ -80,6 +86,7 @@ class _UniPaasConverterAppState extends State<UniPaasConverterApp> {
         ),
         useMaterial3: true,
       ),
+      */
       // MainView is the app's stable root (never pushReplaced), so the gate
       // mounts exactly once and sits below the MaterialApp Navigator.
       home: UpdateGate(
@@ -89,6 +96,53 @@ class _UniPaasConverterAppState extends State<UniPaasConverterApp> {
           updateController: _updateController,
         ),
       ),
+    );
+  }
+
+  // Gene - Dec, 4, 2026: Shared ThemeData builder for neumorphic light and dark surfaces
+  ThemeData _buildTheme(AppColors colors) {
+    final baseTheme = colors.isDark ? ThemeData.dark() : ThemeData.light();
+    final scheme = colors.isDark
+        ? ColorScheme.dark(
+            primary: colors.accent,
+            secondary: colors.accentSecondary,
+            surface: colors.neuSurface,
+          )
+        : ColorScheme.light(
+            primary: colors.accent,
+            secondary: colors.accentSecondary,
+            surface: colors.neuSurface,
+          );
+
+    return ThemeData(
+      brightness: colors.brightness,
+      scaffoldBackgroundColor: colors.scaffoldBg,
+      primaryColor: colors.accent,
+      colorScheme: scheme,
+      textTheme: GoogleFonts.interTextTheme(baseTheme.textTheme),
+      scrollbarTheme: ScrollbarThemeData(
+        radius: const Radius.circular(8),
+        thickness: const WidgetStatePropertyAll(7),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          final hovered = states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.dragged);
+          return colors.textMuted.withValues(alpha: hovered ? 0.55 : 0.3);
+        }),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: colors.snackbarBg,
+        contentTextStyle: GoogleFonts.inter(
+          color: colors.snackbarText,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.neuRim),
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+      useMaterial3: true,
     );
   }
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
+// Gene - Dec, 4, 2026: Use recessed neumorphic bezel around the SQL canvas
+import 'neumorphic.dart';
 
 /// The generated query, with a line gutter and semantic colouring.
 ///
@@ -49,6 +51,63 @@ class _SqlViewState extends State<SqlView> {
 
     final gutterWidth = 28.0 + lines.length.toString().length * 8.0;
 
+    // Gene - Dec, 4, 2026: Paint a soft inner bezel over the scrollable SQL canvas
+    return NeuBox(
+      kind: NeuSurfaceKind.recessed,
+      depth: NeuDepth.subtle,
+      borderRadius: 0,
+      overlayInsetShadow: true,
+      color: colors.codeBg,
+      borderColor: Colors.transparent,
+      child: Scrollbar(
+        controller: _vertical,
+        child: SingleChildScrollView(
+          controller: _vertical,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: gutterWidth,
+                  padding: const EdgeInsets.only(top: 20, bottom: 20, right: 12),
+                  decoration: BoxDecoration(
+                    color: colors.panelBg.withValues(alpha: 0.28),
+                    border: Border(right: BorderSide(color: colors.gutterLine)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < lines.length; i++)
+                        Text('${i + 1}', style: gutterStyle),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Scrollbar(
+                    controller: _horizontal,
+                    scrollbarOrientation: ScrollbarOrientation.bottom,
+                    child: SingleChildScrollView(
+                      controller: _horizontal,
+                      scrollDirection: Axis.horizontal,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 20, 32, 24),
+                        child: SelectableText.rich(
+                          TextSpan(
+                            style: codeStyle,
+                            children: _highlight(sql, colors, codeStyle),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    /*
     return Container(
       color: colors.codeBg,
       child: Scrollbar(
@@ -98,6 +157,7 @@ class _SqlViewState extends State<SqlView> {
         ),
       ),
     );
+    */
   }
 }
 

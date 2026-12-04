@@ -20,6 +20,8 @@ import '../services/update/update_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../widgets/drag_handle.dart';
+// Gene - Dec, 4, 2026: Import reusable neumorphic primitives for the workbench shell
+import '../widgets/neumorphic.dart';
 import '../widgets/sql_view.dart';
 import '../widgets/update_check_button.dart';
 import 'dialogs/user_manual_dialog.dart';
@@ -1326,6 +1328,43 @@ class _MainViewState extends State<MainView> {
   }
 
   Widget _buildGeneratorBody() {
+    // Gene - Dec, 4, 2026: Wrap generator panes in floating raised neumorphic cards
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final half = constraints.maxWidth * 0.5;
+          final leftMax = half < 220.0 ? 220.0 : half;
+          final rightMax = half < 260.0 ? 260.0 : half;
+          return Row(
+            children: [
+              SizedBox(
+                width: _leftWidth.clamp(220.0, leftMax),
+                child: _buildProgramsPanel(),
+              ),
+              DragHandle(
+                onDrag: (dx) => setState(
+                  () => _leftWidth = (_leftWidth + dx).clamp(220.0, leftMax),
+                ),
+              ),
+              Expanded(child: _buildOutputPanel()),
+              if (_showParameters) ...[
+                DragHandle(
+                  onDrag: (dx) => setState(
+                    () => _rightWidth = (_rightWidth - dx).clamp(260.0, rightMax),
+                  ),
+                ),
+                SizedBox(
+                  width: _rightWidth.clamp(260.0, rightMax),
+                  child: _buildParametersPanel(),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    /*
     return LayoutBuilder(
       builder: (context, constraints) {
         // Leave the query at least half the window however the side panels are
@@ -1358,10 +1397,78 @@ class _MainViewState extends State<MainView> {
         );
       },
     );
+    */
   }
 
   Widget _buildSourceChangesBanner() {
     final colors = AppColors.of(context);
+    // Gene - Dec, 4, 2026: Render source change banner as a soft floating card
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: NeuBox(
+        kind: NeuSurfaceKind.raised,
+        depth: NeuDepth.subtle,
+        borderRadius: 12,
+        color: colors.warningBg,
+        borderColor: colors.warningBorder,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.sync_problem_outlined,
+              size: 16,
+              color: colors.warningAccent,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Changes detected in UniPaaS XML source folder since last scan.',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: colors.warningText,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            NeuAccentButtonShell(
+              enabled: !_isLoading,
+              borderRadius: 8,
+              startColor: colors.warningAccent,
+              endColor: const Color(0xFFB45309),
+              child: ElevatedButton.icon(
+                onPressed: _isLoading ? null : _rescanAndRefresh,
+                icon: const Icon(Icons.refresh, size: 14),
+                label: Text(
+                  'Rescan (⌘R)',
+                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  disabledBackgroundColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  visualDensity: VisualDensity.compact,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            NeuInteractive(
+              tooltip: 'Dismiss',
+              borderRadius: 8,
+              depth: NeuDepth.subtle,
+              padding: const EdgeInsets.all(5),
+              onTap: () => setState(() => _hasSourceChanges = false),
+              child: Icon(Icons.close, size: 15, color: colors.warningText),
+            ),
+          ],
+        ),
+      ),
+    );
+    /*
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
@@ -1433,6 +1540,7 @@ class _MainViewState extends State<MainView> {
         ],
       ),
     );
+    */
   }
 
   // ---------------------------------------------------------------------------
@@ -1447,6 +1555,187 @@ class _MainViewState extends State<MainView> {
         final isCompact = constraints.maxWidth < 860;
         final isVeryCompact = constraints.maxWidth < 680;
 
+        // Gene - Dec, 4, 2026: Soft extruded top bar with recessed folder well and tactile pills
+        return Container(
+          height: 64,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [colors.neuSurfaceLight, colors.headerBg],
+            ),
+            border: Border(bottom: BorderSide(color: colors.neuRim)),
+            boxShadow: [
+              BoxShadow(
+                color: colors.neuShadowDark.withValues(alpha: colors.isDark ? 0.72 : 0.42),
+                offset: const Offset(0, 4),
+                blurRadius: 10,
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              NeuBox(
+                kind: NeuSurfaceKind.convex,
+                depth: NeuDepth.subtle,
+                borderRadius: 10,
+                padding: const EdgeInsets.all(2),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset(
+                    'assets/logo_icon.png',
+                    width: 30,
+                    height: 30,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFF2EDE3), Color(0xFFE7E0D0)],
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(Icons.data_object, color: Color(0xFF16161A), size: 17),
+                    ),
+                  ),
+                ),
+              ),
+              if (!isVeryCompact) ...[
+                const SizedBox(width: 10),
+                Text(
+                  'UniPaaS',
+                  style: GoogleFonts.outfit(
+                    color: colors.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 12),
+
+              _buildAppModeToggle(showLabels: !isCompact),
+              const SizedBox(width: 12),
+
+              Expanded(
+                child: NeuBox(
+                  kind: NeuSurfaceKind.recessed,
+                  depth: NeuDepth.subtle,
+                  borderRadius: 10,
+                  padding: const EdgeInsets.fromLTRB(10, 4, 5, 4),
+                  child: Row(
+                    children: [
+                      Icon(Icons.folder_outlined, color: colors.accentIcon, size: 15),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Tooltip(
+                          message: _sourceDirectory,
+                          child: Text(
+                            _sourceDirectory,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.firaCode(
+                              color: colors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      NeuInteractive(
+                        tooltip: 'Change XML source folder',
+                        borderRadius: 7,
+                        depth: NeuDepth.subtle,
+                        padding: const EdgeInsets.all(4),
+                        onTap: _changeSourceDirectory,
+                        child: Icon(Icons.folder_open, size: 14, color: colors.accent),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(width: 10),
+
+              NeuBox(
+                kind: NeuSurfaceKind.recessed,
+                depth: NeuDepth.subtle,
+                borderRadius: 10,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                color: colors.successBg.withValues(
+                  alpha: colors.isDark ? 0.55 : 0.9,
+                ),
+                borderColor: colors.successBorder.withValues(alpha: 0.45),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(Icons.check_circle_outline, size: 14, color: colors.successText),
+                    const SizedBox(width: 6),
+                    Text(
+                      _isLoading
+                          ? 'Scanning…'
+                          : (isCompact
+                              ? '${formatCount(_schemaService.programs.length)} ready'
+                              : '${formatCount(_schemaService.programs.length)} programs ready'),
+                      style: GoogleFonts.inter(
+                        color: colors.successText,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              _HeaderButton(
+                icon: Icons.refresh,
+                iconColor: _hasSourceChanges
+                    ? (colors.isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706))
+                    : colors.textSecondary,
+                label: isCompact ? null : 'Rescan',
+                tooltip: _hasSourceChanges
+                    ? 'Source files updated — click to rescan (⌘R)'
+                    : 'Rescan XML folder for new or updated files (⌘R)',
+                onTap: _isLoading ? null : _rescanAndRefresh,
+              ),
+              const SizedBox(width: 8),
+
+              _HeaderButton(
+                icon: Icons.menu_book_outlined,
+                iconColor: colors.textSecondary,
+                label: isCompact ? null : 'Manual',
+                tooltip: 'User Guide & Manual (F1)',
+                onTap: _openUserManual,
+              ),
+              const SizedBox(width: 8),
+
+              _HeaderButton(
+                icon: colors.isDark ? Icons.light_mode : Icons.dark_mode,
+                iconColor: colors.isDark ? const Color(0xFFFBBF24) : colors.accent,
+                tooltip: colors.isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                onTap: widget.onToggleTheme,
+              ),
+              const SizedBox(width: 8),
+
+              if (widget.updateController != null) ...[
+                UpdateCheckButton(controller: widget.updateController!),
+                const SizedBox(width: 8),
+              ],
+
+              _HeaderButton(
+                icon: Icons.info_outline,
+                iconColor: colors.textSecondary,
+                tooltip: 'About MagicSoftSQL',
+                onTap: _showAboutAppDialog,
+              ),
+            ],
+          ),
+        );
+        /*
         return Container(
           height: 60,
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1627,12 +1916,223 @@ class _MainViewState extends State<MainView> {
             ],
           ),
         );
+        */
       },
     );
   }
 
   void _showAboutAppDialog() {
     final colors = AppColors.of(context);
+    // Gene - Dec, 4, 2026: Upgrade About dialog with raised shell, recessed shortcut well, and raised buttons
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.52),
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 468),
+          child: NeuBox(
+            kind: NeuSurfaceKind.raised,
+            depth: NeuDepth.strong,
+            isModalShell: true,
+            borderRadius: 20,
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    NeuBox(
+                      kind: NeuSurfaceKind.convex,
+                      depth: NeuDepth.subtle,
+                      borderRadius: 12,
+                      padding: const EdgeInsets.all(3),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: Image.asset(
+                          'assets/logo_icon.png',
+                          width: 38,
+                          height: 38,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) => Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFF2EDE3), Color(0xFFE7E0D0)],
+                              ),
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: const Icon(Icons.data_object, color: Color(0xFF16161A), size: 22),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'MagicSoftSQL',
+                            style: GoogleFonts.outfit(
+                              color: colors.textPrimary,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              NeuBox(
+                                kind: NeuSurfaceKind.recessed,
+                                depth: NeuDepth.subtle,
+                                borderRadius: 6,
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                color: colors.accent.withValues(alpha: 0.14),
+                                borderColor: colors.accent.withValues(alpha: 0.35),
+                                child: Text(
+                                  'v${AppInfo.appVersion}',
+                                  style: GoogleFonts.firaCode(
+                                    color: colors.accent,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Production Release',
+                                style: GoogleFonts.inter(
+                                  color: colors.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'A high-performance desktop workbench designed to analyze, parse, and convert UniPaaS / Magic / XPA XML repositories into clean, optimized Microsoft SQL Server (T-SQL) queries and explore database schema relationships.',
+                  style: GoogleFonts.inter(
+                    color: colors.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                NeuBox(
+                  kind: NeuSurfaceKind.recessed,
+                  depth: NeuDepth.subtle,
+                  borderRadius: 12,
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'KEYBOARD SHORTCUTS',
+                        style: GoogleFonts.inter(
+                          color: colors.textMuted,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _buildAboutShortcutRow(colors, 'F1 or Cmd / Ctrl + ?', 'User Manual & Help Center'),
+                      _buildAboutShortcutRow(colors, 'Cmd / Ctrl + G or Enter', 'Generate SQL Query'),
+                      _buildAboutShortcutRow(colors, 'Cmd / Ctrl + F', 'Focus Search Field'),
+                      _buildAboutShortcutRow(colors, 'Cmd / Ctrl + S', 'Export SQL to .sql file'),
+                      _buildAboutShortcutRow(colors, 'Cmd / Ctrl + R', 'Rescan XML Directory'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '© 2026 UniPaaS Tools. All rights reserved.',
+                        style: GoogleFonts.inter(
+                          color: colors.textMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      'macOS & Windows',
+                      style: GoogleFonts.inter(
+                        color: colors.accent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    NeuOutlinedButtonShell(
+                      borderRadius: 9,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          _openUserManual();
+                        },
+                        icon: Icon(Icons.menu_book_outlined, size: 15, color: colors.accent),
+                        label: Text(
+                          'User Manual (F1)',
+                          style: GoogleFonts.inter(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.accent,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide.none,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    NeuAccentButtonShell(
+                      borderRadius: 9,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.transparent,
+                          shadowColor: Colors.transparent,
+                          foregroundColor: colors.textOnAccent,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                        ),
+                        child: Text(
+                          'Done',
+                          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    /*
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -1819,13 +2319,29 @@ class _MainViewState extends State<MainView> {
         ],
       ),
     );
+    */
   }
 
   Widget _buildAboutShortcutRow(AppColors colors, String shortcut, String description) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2.0),
+      padding: const EdgeInsets.symmetric(vertical: 3.0),
       child: Row(
         children: [
+          // Gene - Dec, 4, 2026: Render shortcut badges as raised tactile keycaps
+          NeuBox(
+            kind: NeuSurfaceKind.convex,
+            depth: NeuDepth.subtle,
+            borderRadius: 5,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Text(
+              shortcut,
+              style: GoogleFonts.firaCode(
+                color: colors.textPrimary,
+                fontSize: 10.5,
+              ),
+            ),
+          ),
+          /*
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
             decoration: BoxDecoration(
@@ -1841,6 +2357,7 @@ class _MainViewState extends State<MainView> {
               ),
             ),
           ),
+          */
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1864,6 +2381,51 @@ class _MainViewState extends State<MainView> {
       (AppMode.schema, Icons.schema_outlined, 'SQL Schema'),
     ];
 
+    // Gene - Dec, 4, 2026: Use recessed track and raised active pill for top mode switch
+    return NeuSegmentedTrack(
+      borderRadius: 11,
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (mode, icon, label) in modes)
+            NeuSegment(
+              selected: _mode == mode,
+              tooltip: showLabels ? '' : label,
+              borderRadius: 8,
+              padding: EdgeInsets.symmetric(
+                horizontal: showLabels ? 11 : 9,
+                vertical: 6,
+              ),
+              onTap: () => _switchMode(mode),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 14,
+                    color: _mode == mode ? colors.accent : colors.textMuted,
+                  ),
+                  if (showLabels) ...[
+                    const SizedBox(width: 7),
+                    Text(
+                      label,
+                      style: GoogleFonts.inter(
+                        color: _mode == mode
+                            ? colors.textPrimary
+                            : colors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    /*
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
@@ -1925,6 +2487,7 @@ class _MainViewState extends State<MainView> {
         ],
       ),
     );
+    */
   }
 
 
@@ -1936,6 +2499,155 @@ class _MainViewState extends State<MainView> {
     final colors = AppColors.of(context);
     final programs = _visiblePrograms;
 
+    // Gene - Dec, 4, 2026: Raise programs pane into a soft floating card with recessed search well
+    return NeuBox(
+      kind: NeuSurfaceKind.raised,
+      depth: NeuDepth.medium,
+      borderRadius: 16,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            child: NeuWell(
+              borderRadius: 11,
+              child: TextField(
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                onChanged: _filterPrograms,
+                style: GoogleFonts.inter(color: colors.textPrimary, fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Search programs...',
+                  hintStyle: GoogleFonts.inter(color: colors.inputHint, fontSize: 13),
+                  prefixIcon: Icon(Icons.search, color: colors.textMuted, size: 17),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 36),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: Icon(Icons.close, size: 15, color: colors.textMuted),
+                          splashRadius: 14,
+                          onPressed: () {
+                            _searchController.clear();
+                            _filterPrograms('');
+                          },
+                        ),
+                  filled: false,
+                  isDense: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${formatCount(programs.length)} shown',
+                    style: GoogleFonts.inter(
+                      color: colors.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+                NeuInteractive(
+                  tooltip: _hideEmptyPrograms
+                      ? 'Showing only programs with database tables'
+                      : 'Showing all programs',
+                  isActive: _hideEmptyPrograms,
+                  borderRadius: 8,
+                  depth: NeuDepth.subtle,
+                  activeColor: colors.accent.withValues(alpha: 0.14),
+                  activeBorderColor: colors.accent,
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  onTap: () => setState(() => _hideEmptyPrograms = !_hideEmptyPrograms),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _hideEmptyPrograms
+                            ? Icons.filter_alt
+                            : Icons.filter_alt_outlined,
+                        size: 13,
+                        color: _hideEmptyPrograms ? colors.accent : colors.textMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'With tables',
+                        style: GoogleFonts.inter(
+                          color: _hideEmptyPrograms ? colors.accent : colors.textSecondary,
+                          fontSize: 11,
+                          fontWeight: _hideEmptyPrograms ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Stack(
+              children: [
+                if (programs.isEmpty && !_isLoading)
+                  _EmptyState(
+                    icon: Icons.search_off,
+                    title: 'No programs match',
+                    body: _searchController.text.isEmpty
+                        ? 'Pick a different folder to scan.'
+                        : 'Try a shorter search, or clear it to see everything.',
+                  )
+                else
+                  ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 12),
+                    itemCount: programs.length,
+                    itemBuilder: (context, index) =>
+                        _buildProgramRow(programs[index], index),
+                  ),
+                if (_isLoading)
+                  Positioned.fill(
+                    child: Container(
+                      color: colors.neuSurface.withValues(alpha: 0.85),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: colors.accent,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Reading XML files',
+                              style: GoogleFonts.inter(
+                                color: colors.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Container(
       color: colors.panelBg,
       child: Column(
@@ -2092,6 +2804,7 @@ class _MainViewState extends State<MainView> {
         ],
       ),
     );
+    */
   }
 
   /// The program number as shown in the list, which is also the first segment
@@ -2123,6 +2836,128 @@ class _MainViewState extends State<MainView> {
     // All-tasks output shows.
     final wholeProgramSelected = isSelected && _selectedTask == null;
 
+    // Gene - Dec, 4, 2026: Highlight active program row with a recessed soft pill
+    return InkWell(
+      onTap: isDisabled
+          ? null
+          : () {
+              if (isSelected) {
+                setState(() {
+                  _selectedTask = null;
+                  _treeOpen = true;
+                  _generateSql();
+                });
+              } else {
+                _selectProgram(prog);
+              }
+            },
+      borderRadius: BorderRadius.circular(10),
+      hoverColor: colors.hoverBg.withValues(alpha: 0.45),
+      child: NeuBox(
+        kind: wholeProgramSelected ? NeuSurfaceKind.recessed : NeuSurfaceKind.flat,
+        depth: NeuDepth.subtle,
+        margin: const EdgeInsets.only(bottom: 3),
+        padding: const EdgeInsets.only(left: 4, right: 8, top: 7, bottom: 7),
+        borderRadius: 10,
+        color: wholeProgramSelected
+            ? colors.selectedBg
+            : (isSelected ? colors.selectedBg.withValues(alpha: 0.45) : Colors.transparent),
+        borderColor: wholeProgramSelected
+            ? colors.selectedBorder
+            : (isSelected ? colors.selectedBorder.withValues(alpha: 0.35) : Colors.transparent),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 18,
+              child: hasTree
+                  ? InkWell(
+                      onTap: () => setState(() => _treeOpen = !_treeOpen),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Icon(
+                        _treeOpen ? Icons.arrow_drop_down : Icons.arrow_right,
+                        size: 18,
+                        color: colors.textSecondary,
+                      ),
+                    )
+                  : null,
+            ),
+            SizedBox(
+              // Wide enough for the highest repository position we can render
+              // ("#99999"); at 30 a 4-digit position wrapped and read as a
+              // different, smaller number.
+              width: 40,
+              child: Text(
+                '#${_programNumber(prog, index)}',
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                softWrap: false,
+                style: GoogleFonts.firaCode(
+                  color: isDisabled
+                      ? colors.textMuted.withValues(alpha: 0.5)
+                      : (isSelected ? colors.accent : colors.textMuted),
+                  fontSize: 10.5,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    prog.name,
+                    style: GoogleFonts.inter(
+                      color: isDisabled
+                          ? colors.textMuted
+                          : (isSelected ? colors.textPrimary : colors.textSecondary),
+                      fontSize: 12.5,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 1),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          prog.filename,
+                          style: GoogleFonts.firaCode(
+                            color: colors.textMuted.withValues(alpha: isDisabled ? 0.5 : 0.85),
+                            fontSize: 9.5,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (wholeProgramSelected) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '· whole program',
+                          style: GoogleFonts.inter(
+                            color: colors.accent,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (isDisabled)
+              Tooltip(
+                message: 'No database tables, so there is nothing to generate',
+                child: Icon(Icons.block, size: 12, color: colors.textMuted.withValues(alpha: 0.6)),
+              ),
+          ],
+        ),
+      ),
+    );
+    /*
     return InkWell(
       onTap: isDisabled
           ? null
@@ -2244,6 +3079,7 @@ class _MainViewState extends State<MainView> {
         ),
       ),
     );
+    */
   }
 
   // ---------------------------------------------------------------------------
@@ -2273,6 +3109,52 @@ class _MainViewState extends State<MainView> {
     final total = _parsedProgram!.allTasksFlattened.length;
     final anyParents = _parsedProgram!.allTasksFlattened.any((t) => t.hasSubTasks);
 
+    // Gene - Dec, 4, 2026: Tuck task tree inside a recessed soft pocket
+    return NeuBox(
+      kind: NeuSurfaceKind.recessed,
+      depth: NeuDepth.subtle,
+      margin: const EdgeInsets.only(left: 10, right: 2, top: 2, bottom: 8),
+      padding: const EdgeInsets.fromLTRB(6, 5, 4, 5),
+      borderRadius: 10,
+      color: colors.neuRecessed.withValues(alpha: colors.isDark ? 0.85 : 0.9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (anyParents)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, top: 1, bottom: 4),
+              child: Row(
+                children: [
+                  Text(
+                    '$total ${total == 1 ? 'task' : 'tasks'}',
+                    style: GoogleFonts.inter(
+                      color: colors.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  _TreeAction(
+                    label: _collapsedTasks.isEmpty ? 'Collapse all' : 'Expand all',
+                    onTap: () => setState(() {
+                      if (_collapsedTasks.isEmpty) {
+                        _collapsedTasks.addAll(_parsedProgram!.allTasksFlattened
+                            .where((t) => t.hasSubTasks)
+                            .map((t) => t.hierarchyPath));
+                      } else {
+                        _collapsedTasks.clear();
+                      }
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          for (final task in tasks) _buildTaskRow(task, programNumber),
+        ],
+      ),
+    );
+    /*
     return Container(
       margin: const EdgeInsets.only(left: 13, bottom: 8),
       padding: const EdgeInsets.only(left: 5),
@@ -2318,6 +3200,7 @@ class _MainViewState extends State<MainView> {
         ],
       ),
     );
+    */
   }
 
   Widget _buildTaskRow(ParsedTask task, String programNumber) {
@@ -2446,6 +3329,41 @@ class _MainViewState extends State<MainView> {
 
   Widget _buildOutputPanel() {
     final colors = AppColors.of(context);
+    // Gene - Dec, 4, 2026: Raise center output workbench and inset the SQL canvas well
+    return NeuBox(
+      kind: NeuSurfaceKind.raised,
+      depth: NeuDepth.medium,
+      borderRadius: 16,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          _buildOutputToolbar(),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: _selectedProgramMeta == null
+                    ? NeuBox(
+                        kind: NeuSurfaceKind.recessed,
+                        depth: NeuDepth.subtle,
+                        borderRadius: 12,
+                        color: colors.codeBg,
+                        child: _EmptyState(
+                          icon: Icons.bolt_outlined,
+                          title: 'Choose a program to convert',
+                          body: 'Pick one from the list on the left. Its uniPaaS dataview, '
+                              'links and ranges become a MSSQL query here.',
+                        ),
+                      )
+                    : SqlView(sql: _generatedSql),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Column(
       children: [
         _buildOutputToolbar(),
@@ -2464,6 +3382,7 @@ class _MainViewState extends State<MainView> {
         ),
       ],
     );
+    */
   }
 
   Widget _buildOutputToolbar() {
@@ -2481,6 +3400,85 @@ class _MainViewState extends State<MainView> {
         final showStats = constraints.maxWidth > 880 && _parsedProgram != null;
         final showLabels = constraints.maxWidth > 720;
 
+        // Gene - Dec, 4, 2026: Soften toolbar separation and use raised primary CTA shell
+        return Container(
+          height: 58,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: colors.neuSurfaceLight.withValues(alpha: 0.45),
+            border: Border(bottom: BorderSide(color: colors.border.withValues(alpha: 0.55))),
+          ),
+          child: Row(
+            children: [
+              Flexible(child: _buildIdentity(allTasks)),
+              if (showStats) ...[
+                const SizedBox(width: 14),
+                _StatPill(label: 'tasks', value: allTasks.length, color: colors.statTasks),
+                const SizedBox(width: 6),
+                _StatPill(label: 'joins', value: joinCount, color: colors.statJoins),
+              ],
+              const Spacer(),
+              if (_canGenerate && _activeParameters.isNotEmpty) ...[
+                _ToolbarButton(
+                  icon: Icons.tune,
+                  label: showLabels ? '${_activeParameters.length} Params' : '${_activeParameters.length}',
+                  isActive: _paramsOpen,
+                  tooltip: _paramsOpen ? 'Hide parameters panel' : 'Show parameters panel (${_activeParameters.length} active)',
+                  onTap: () => setState(() => _paramsOpen = !_paramsOpen),
+                ),
+                const SizedBox(width: 8),
+              ],
+              _buildModeToggle(showLabels),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: _canGenerate ? 'Generate T-SQL query' : 'No tables available to generate SQL',
+                child: NeuAccentButtonShell(
+                  enabled: _canGenerate,
+                  borderRadius: 10,
+                  child: ElevatedButton.icon(
+                    onPressed: _canGenerate ? _generateSql : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      disabledBackgroundColor: Colors.transparent,
+                      foregroundColor: colors.textOnAccent,
+                      disabledForegroundColor: colors.textMuted,
+                      elevation: 0,
+                      padding: EdgeInsets.symmetric(horizontal: showLabels ? 14 : 10, vertical: 11),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: _isGenerating
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          )
+                        : const Icon(Icons.bolt, size: 16),
+                    label: Text(
+                      showLabels ? 'Generate SQL' : 'Generate',
+                      style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _ToolbarButton(
+                icon: Icons.copy_all_outlined,
+                label: showLabels ? 'Copy' : null,
+                tooltip: hasOutput ? 'Copy SQL query to clipboard' : 'No SQL output to copy',
+                onTap: hasOutput ? _copyToClipboard : null,
+              ),
+              const SizedBox(width: 8),
+              _ToolbarButton(
+                icon: Icons.file_download_outlined,
+                label: showLabels ? 'Export' : null,
+                tooltip: hasOutput ? 'Export SQL query to file (Cmd/Ctrl+S)' : 'No SQL output to export',
+                onTap: hasOutput ? _exportSqlToFile : null,
+              ),
+            ],
+          ),
+        );
+        /*
         return Container(
           height: 56,
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -2553,6 +3551,7 @@ class _MainViewState extends State<MainView> {
             ],
           ),
         );
+        */
       },
     );
   }
@@ -2606,6 +3605,36 @@ class _MainViewState extends State<MainView> {
         ],
         if (task != null && task.isDirectSql) ...[
           const SizedBox(width: 10),
+          // Gene - Dec, 4, 2026: Render Direct SQL badge as a tactile NeuInteractive pill
+          NeuInteractive(
+            borderRadius: 8,
+            depth: NeuDepth.subtle,
+            color: colors.accentSecondary.withValues(alpha: 0.14),
+            borderColor: colors.accentSecondary.withValues(alpha: 0.4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            onTap: () => showDirectSqlCommandDialog(
+              context,
+              task: task,
+              programName: meta.name,
+              programNumber: programNumber,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.terminal, size: 13, color: colors.accentSecondary),
+                const SizedBox(width: 5),
+                Text(
+                  'Direct SQL: ${task.directSql!.database.isEmpty ? "(Default)" : task.directSql!.database}',
+                  style: GoogleFonts.inter(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.accentSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          /*
           InkWell(
             onTap: () => showDirectSqlCommandDialog(
               context,
@@ -2640,6 +3669,7 @@ class _MainViewState extends State<MainView> {
               ),
             ),
           ),
+          */
         ],
       ],
     );
@@ -2648,6 +3678,53 @@ class _MainViewState extends State<MainView> {
   Widget _buildModeToggle(bool showLabels) {
     final colors = AppColors.of(context);
 
+    Widget segment(String text, bool selected, VoidCallback onTap) {
+      return NeuSegment(
+        selected: selected,
+        useAccentFill: true,
+        borderRadius: 7,
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        onTap: _canGenerate ? onTap : null,
+        child: Text(
+          text,
+          style: GoogleFonts.inter(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected
+                ? colors.textOnAccent
+                : (_canGenerate ? colors.textSecondary : colors.textMuted),
+          ),
+        ),
+      );
+    }
+
+    // Gene - Dec, 4, 2026: Switch Params/Values toggle to NeuSegmentedTrack
+    return Tooltip(
+      message: 'Params: keeps @variables in the query.\nValues: writes literal values into the query.',
+      child: NeuSegmentedTrack(
+        borderRadius: 10,
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            segment(showLabels ? 'Params' : '@', !_injectValues, () {
+              setState(() {
+                _injectValues = false;
+                _generateSql();
+              });
+            }),
+            const SizedBox(width: 2),
+            segment(showLabels ? 'Values' : '"', _injectValues, () {
+              setState(() {
+                _injectValues = true;
+                _generateSql();
+              });
+            }),
+          ],
+        ),
+      ),
+    );
+    /*
     Widget segment(String text, bool selected, VoidCallback onTap) {
       return InkWell(
         onTap: _canGenerate ? onTap : null,
@@ -2702,6 +3779,7 @@ class _MainViewState extends State<MainView> {
         ),
       ),
     );
+    */
   }
 
   // ---------------------------------------------------------------------------
@@ -2711,6 +3789,88 @@ class _MainViewState extends State<MainView> {
   Widget _buildParametersPanel() {
     final colors = AppColors.of(context);
 
+    // Gene - Dec, 4, 2026: Raise parameters inspector into a floating soft card
+    return NeuBox(
+      kind: NeuSurfaceKind.raised,
+      depth: NeuDepth.medium,
+      borderRadius: 16,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 58,
+            padding: const EdgeInsets.only(left: 16, right: 12),
+            decoration: BoxDecoration(
+              color: colors.neuSurfaceLight.withValues(alpha: 0.45),
+              border: Border(bottom: BorderSide(color: colors.border.withValues(alpha: 0.55))),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.tune, size: 16, color: colors.accent),
+                const SizedBox(width: 8),
+                Text(
+                  'Parameters',
+                  style: GoogleFonts.outfit(
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                NeuBox(
+                  kind: NeuSurfaceKind.recessed,
+                  depth: NeuDepth.subtle,
+                  borderRadius: 10,
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  color: colors.accent.withValues(alpha: 0.14),
+                  borderColor: colors.accent.withValues(alpha: 0.35),
+                  child: Text(
+                    '${_activeParameters.length}',
+                    style: GoogleFonts.firaCode(
+                      color: colors.accent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                NeuInteractive(
+                  tooltip: 'Hide parameters',
+                  borderRadius: 8,
+                  depth: NeuDepth.subtle,
+                  padding: const EdgeInsets.all(6),
+                  onTap: () => setState(() => _paramsOpen = false),
+                  child: Icon(Icons.close, size: 15, color: colors.textMuted),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              _injectValues
+                  ? 'These values are written into the query as literals.'
+                  : 'Fill these in to switch the query to literal values.',
+              style: GoogleFonts.inter(
+                color: colors.textMuted,
+                fontSize: 11.5,
+                height: 1.45,
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              itemCount: _activeParameters.length,
+              itemBuilder: (context, index) =>
+                  _buildParameterField(_activeParameters[index]),
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Container(
       color: colors.panelBg,
       child: Column(
@@ -2785,12 +3945,111 @@ class _MainViewState extends State<MainView> {
         ],
       ),
     );
+    */
   }
 
   Widget _buildParameterField(ProgramParameter param) {
     final colors = AppColors.of(context);
     final ctrl = _paramControllers[param.name];
 
+    // Gene - Dec, 4, 2026: Put parameter TextField inside a recessed NeuWell
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  '@${param.name}',
+                  style: GoogleFonts.firaCode(
+                    color: colors.syntaxParam,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: param.isFromEnclosingTask
+                      ? colors.varBadgeBg
+                      : (param.isParameter ? colors.paramBadgeBg : colors.varBadgeBg),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: param.isFromEnclosingTask
+                        ? colors.accentSecondary
+                        : (param.isParameter
+                            ? colors.paramBadgeBorder
+                            : colors.varBadgeBorder),
+                  ),
+                ),
+                child: Text(
+                  param.isFromEnclosingTask
+                      ? 'FROM PARENT'
+                      : (param.isParameter ? 'PARAM' : 'VAR'),
+                  style: GoogleFonts.inter(
+                    color: param.isFromEnclosingTask
+                        ? colors.accentIcon
+                        : (param.isParameter
+                            ? colors.paramBadgeText
+                            : colors.varBadgeText),
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            SqlGeneratorService.sqlTypeFor(param.type),
+            style: GoogleFonts.firaCode(color: colors.textMuted, fontSize: 10),
+          ),
+          if (param.isFromEnclosingTask) ...[
+            const SizedBox(height: 3),
+            Text(
+              param.sourceNote,
+              style: GoogleFonts.inter(
+                color: colors.textMuted,
+                fontSize: 10,
+                height: 1.35,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          NeuWell(
+            borderRadius: 10,
+            child: TextField(
+              controller: ctrl,
+              onChanged: (val) {
+                param.currentValue = val;
+                if (_injectValues) {
+                  _generateSql();
+                }
+              },
+              onSubmitted: (_) => _generateSqlShortcut(),
+              style: GoogleFonts.firaCode(color: colors.textPrimary, fontSize: 12),
+              decoration: InputDecoration(
+                hintText: 'NULL',
+                hintStyle: GoogleFonts.firaCode(color: colors.inputHint, fontSize: 12),
+                filled: false,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
@@ -2898,6 +4157,7 @@ class _MainViewState extends State<MainView> {
         ],
       ),
     );
+    */
   }
 }
 
@@ -2925,6 +4185,37 @@ class _HeaderButton extends StatelessWidget {
     final colors = AppColors.of(context);
     final enabled = onTap != null;
 
+    // Gene - Dec, 4, 2026: Use NeuInteractive for tactile header action buttons
+    return NeuInteractive(
+      tooltip: tooltip,
+      borderRadius: 10,
+      depth: NeuDepth.subtle,
+      padding: EdgeInsets.symmetric(horizontal: label == null ? 9 : 11, vertical: 7),
+      onTap: onTap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            icon,
+            size: 15,
+            color: enabled ? (iconColor ?? colors.textSecondary) : colors.textMuted,
+          ),
+          if (label != null) ...[
+            const SizedBox(width: 7),
+            Text(
+              label!,
+              style: GoogleFonts.inter(
+                color: enabled ? colors.textPrimary : colors.textMuted,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    /*
     final btn = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -2964,6 +4255,7 @@ class _HeaderButton extends StatelessWidget {
       return Tooltip(message: tooltip!, child: btn);
     }
     return btn;
+    */
   }
 }
 
@@ -2987,6 +4279,44 @@ class _ToolbarButton extends StatelessWidget {
     final colors = AppColors.of(context);
     final enabled = onTap != null;
 
+    // Gene - Dec, 4, 2026: Use NeuInteractive for tactile output toolbar buttons
+    return NeuInteractive(
+      tooltip: tooltip,
+      isActive: isActive,
+      borderRadius: 10,
+      depth: NeuDepth.subtle,
+      activeColor: colors.accent.withValues(alpha: 0.14),
+      activeBorderColor: colors.accent,
+      padding: EdgeInsets.symmetric(horizontal: label == null ? 10 : 12, vertical: 7),
+      onTap: onTap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            icon,
+            size: 15,
+            color: enabled
+                ? (isActive ? colors.accent : colors.textPrimary)
+                : colors.textMuted,
+          ),
+          if (label != null) ...[
+            const SizedBox(width: 7),
+            Text(
+              label!,
+              style: GoogleFonts.inter(
+                color: enabled
+                    ? (isActive ? colors.accent : colors.textPrimary)
+                    : colors.textMuted,
+                fontSize: 12.5,
+                fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    /*
     final btn = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -3032,6 +4362,7 @@ class _ToolbarButton extends StatelessWidget {
       return Tooltip(message: tooltip!, child: btn);
     }
     return btn;
+    */
   }
 }
 
@@ -3071,6 +4402,37 @@ class _StatPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Gene - Dec, 4, 2026: Render stat pills inside soft recessed containers
+    return NeuBox(
+      kind: NeuSurfaceKind.recessed,
+      depth: NeuDepth.subtle,
+      borderRadius: 8,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      color: color.withValues(alpha: 0.12),
+      borderColor: color.withValues(alpha: 0.3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$value',
+            style: GoogleFonts.firaCode(
+              color: color,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: GoogleFonts.inter(
+              color: color.withValues(alpha: 0.85),
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
@@ -3100,6 +4462,7 @@ class _StatPill extends StatelessWidget {
         ],
       ),
     );
+    */
   }
 }
 
@@ -3121,8 +4484,18 @@ class _EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Gene - Dec, 4, 2026: Place empty-state icon inside a circular raised medallion
+              NeuIconMedallion(
+                icon: icon,
+                size: 58,
+                iconSize: 24,
+                iconColor: colors.textMuted,
+                isCircle: true,
+              ),
+              /*
               Icon(icon, size: 26, color: colors.textMuted),
-              const SizedBox(height: 14),
+              */
+              const SizedBox(height: 16),
               Text(
                 title,
                 textAlign: TextAlign.center,

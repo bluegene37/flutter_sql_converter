@@ -3,6 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../app_info.dart';
 import '../../models/manual_topic.dart';
 import '../../theme/app_theme.dart';
+// Gene - Dec, 4, 2026: Upgrade UserManualDialog with neumorphic containers, wells, and keycaps
+import '../../widgets/neumorphic.dart';
 import 'user_manual_data.dart';
 
 /// Modal dialog providing a master-detail in-app user manual, knowledge base,
@@ -110,6 +112,9 @@ class _UserManualDialogState extends State<UserManualDialog> {
 
     return Dialog(
       backgroundColor: Colors.transparent,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(
@@ -118,6 +123,43 @@ class _UserManualDialogState extends State<UserManualDialog> {
           minWidth: 480,
           minHeight: 380,
         ),
+        // Gene - Dec, 4, 2026: Wrap UserManualDialog inside a raised soft shell
+        child: NeuBox(
+          kind: NeuSurfaceKind.raised,
+          depth: NeuDepth.strong,
+          isModalShell: true,
+          borderRadius: 20,
+          color: colors.scaffoldBg,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              _buildHeader(colors),
+              Expanded(
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 290,
+                      child: _buildSidebar(colors),
+                    ),
+                    Container(
+                      width: 1,
+                      color: colors.border.withValues(alpha: 0.55),
+                    ),
+                    Expanded(
+                      child: _buildDetailPanel(colors),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                height: 1,
+                color: colors.border.withValues(alpha: 0.55),
+              ),
+              _buildFooter(colors),
+            ],
+          ),
+        ),
+        /*
         child: Container(
           decoration: BoxDecoration(
             color: colors.scaffoldBg,
@@ -162,6 +204,7 @@ class _UserManualDialogState extends State<UserManualDialog> {
             ),
           ),
         ),
+        */
       ),
     );
   }
@@ -171,6 +214,100 @@ class _UserManualDialogState extends State<UserManualDialog> {
   // ---------------------------------------------------------------------------
 
   Widget _buildHeader(AppColors colors) {
+    // Gene - Dec, 4, 2026: Add raised icon medallion and close button in manual header
+    return Container(
+      height: 62,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: colors.neuSurfaceLight.withValues(alpha: 0.45),
+        border: Border(
+          bottom: BorderSide(color: colors.border.withValues(alpha: 0.55)),
+        ),
+      ),
+      child: Row(
+        children: [
+          NeuAccentButtonShell(
+            borderRadius: 11,
+            child: const SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(
+                Icons.menu_book_rounded,
+                color: Colors.white,
+                size: 19,
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'User Manual & Knowledge Base',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          color: colors.textPrimary,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    NeuBox(
+                      kind: NeuSurfaceKind.recessed,
+                      depth: NeuDepth.subtle,
+                      borderRadius: 6,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      color: colors.accent.withValues(alpha: 0.12),
+                      borderColor: colors.accent.withValues(alpha: 0.3),
+                      child: Text(
+                        'v${AppInfo.appVersion}',
+                        style: GoogleFonts.firaCode(
+                          color: colors.accent,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Offline Documentation, Step-by-Step Guides & Hotkeys',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    color: colors.textMuted,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _buildKbdPill(colors, 'F1'),
+          const SizedBox(width: 12),
+          NeuInteractive(
+            tooltip: 'Close Manual (Esc)',
+            borderRadius: 9,
+            depth: NeuDepth.subtle,
+            padding: const EdgeInsets.all(6),
+            onTap: () => Navigator.of(context).pop(),
+            child: Icon(Icons.close, color: colors.textSecondary, size: 18),
+          ),
+        ],
+      ),
+    );
+    /*
     return Container(
       height: 60,
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -268,6 +405,7 @@ class _UserManualDialogState extends State<UserManualDialog> {
         ],
       ),
     );
+    */
   }
 
   // ---------------------------------------------------------------------------
@@ -284,6 +422,49 @@ class _UserManualDialogState extends State<UserManualDialog> {
           // Search box
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+            // Gene - Dec, 4, 2026: Wrap topic search field in a recessed NeuWell
+            child: NeuWell(
+              borderRadius: 10,
+              child: TextField(
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                onChanged: _onSearchChanged,
+                style: GoogleFonts.inter(
+                  color: colors.textPrimary,
+                  fontSize: 13,
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Search topics, tags, hotkeys...',
+                  hintStyle: GoogleFonts.inter(
+                    color: colors.inputHint,
+                    fontSize: 12.5,
+                  ),
+                  prefixIcon: Icon(
+                    Icons.search,
+                    size: 18,
+                    color: colors.textMuted,
+                  ),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          color: colors.textMuted,
+                          splashRadius: 14,
+                          onPressed: _clearSearch,
+                        )
+                      : null,
+                  filled: false,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                ),
+              ),
+            ),
+            /*
             child: TextField(
               controller: _searchController,
               focusNode: _searchFocusNode,
@@ -335,6 +516,7 @@ class _UserManualDialogState extends State<UserManualDialog> {
                 ),
               ),
             ),
+            */
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -393,6 +575,80 @@ class _UserManualDialogState extends State<UserManualDialog> {
     ManualTopic topic,
     bool isSelected,
   ) {
+    // Gene - Dec, 4, 2026: Highlight selected topic with a recessed soft pill
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => _selectTopic(topic),
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: colors.hoverBg.withValues(alpha: 0.45),
+          child: NeuBox(
+            kind: isSelected ? NeuSurfaceKind.recessed : NeuSurfaceKind.flat,
+            depth: NeuDepth.subtle,
+            borderRadius: 10,
+            color: isSelected ? colors.selectedBg : Colors.transparent,
+            borderColor: isSelected ? colors.selectedBorder : Colors.transparent,
+            borderWidth: 1.2,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  topic.icon,
+                  size: 20,
+                  color: isSelected ? colors.accent : colors.textSecondary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              topic.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                color: isSelected
+                                    ? colors.textPrimary
+                                    : colors.textSecondary,
+                                fontSize: 13,
+                                fontWeight: isSelected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (topic.badge != null) ...[
+                            const SizedBox(width: 6),
+                            _buildBadgePill(colors, topic.badge!, isSelected),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        topic.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          color: colors.textMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    /*
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 2.5),
       child: Material(
@@ -467,6 +723,7 @@ class _UserManualDialogState extends State<UserManualDialog> {
         ),
       ),
     );
+    */
   }
 
   Widget _buildBadgePill(AppColors colors, String badge, bool isSelected) {
@@ -525,6 +782,24 @@ class _UserManualDialogState extends State<UserManualDialog> {
             ),
           ),
           const SizedBox(height: 14),
+          // Gene - Dec, 4, 2026: Raise empty-search Clear Search button
+          NeuOutlinedButtonShell(
+            borderRadius: 8,
+            child: OutlinedButton.icon(
+              onPressed: _clearSearch,
+              icon: const Icon(Icons.backspace_outlined, size: 14),
+              label: Text('Clear Search', style: GoogleFonts.inter(fontSize: 12)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: colors.accent,
+                side: BorderSide.none,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+          ),
+          /*
           OutlinedButton.icon(
             onPressed: _clearSearch,
             icon: const Icon(Icons.backspace_outlined, size: 14),
@@ -538,6 +813,7 @@ class _UserManualDialogState extends State<UserManualDialog> {
               ),
             ),
           ),
+          */
         ],
       ),
     );
@@ -550,6 +826,29 @@ class _UserManualDialogState extends State<UserManualDialog> {
   Widget _buildDetailPanel(AppColors colors) {
     final topic = _selectedTopic;
 
+    // Gene - Dec, 4, 2026: Place topic cards on scaffold base so raised shadows stay visible
+    return Container(
+      color: colors.scaffoldBg,
+      child: Scrollbar(
+        controller: _detailScrollController,
+        child: SingleChildScrollView(
+          controller: _detailScrollController,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Topic Header Card
+              _buildTopicHeader(colors, topic),
+              const SizedBox(height: 20),
+
+              // Sections
+              ...topic.sections.map((sec) => _buildSectionCard(colors, sec)),
+            ],
+          ),
+        ),
+      ),
+    );
+    /*
     return Container(
       color: colors.cardBg,
       child: Scrollbar(
@@ -571,9 +870,27 @@ class _UserManualDialogState extends State<UserManualDialog> {
         ),
       ),
     );
+    */
   }
 
   Widget _buildTopicHeader(AppColors colors, ManualTopic topic) {
+    // Gene - Dec, 4, 2026: Raise topic hero card with an embossed icon medallion
+    return NeuBox(
+      kind: NeuSurfaceKind.raised,
+      depth: NeuDepth.subtle,
+      borderRadius: 14,
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          NeuIconMedallion(
+            icon: topic.icon,
+            size: 46,
+            iconSize: 23,
+            iconColor: colors.accent,
+            borderRadius: 12,
+          ),
+          /*
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -598,6 +915,7 @@ class _UserManualDialogState extends State<UserManualDialog> {
               color: colors.accent,
             ),
           ),
+          */
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -686,6 +1004,198 @@ class _UserManualDialogState extends State<UserManualDialog> {
   }
 
   Widget _buildSectionCard(AppColors colors, ManualSection section) {
+    // Gene - Dec, 4, 2026: Raise manual section cards with embossed step numbers and recessed tip box
+    return NeuBox(
+      kind: NeuSurfaceKind.raised,
+      depth: NeuDepth.subtle,
+      borderRadius: 14,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 3.5,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: colors.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  section.title,
+                  style: GoogleFonts.outfit(
+                    color: colors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (section.tags.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: section.tags.map((tag) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.neuRecessed,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: colors.border.withValues(alpha: 0.5)),
+                  ),
+                  child: Text(
+                    tag,
+                    style: GoogleFonts.inter(
+                      color: colors.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            section.description,
+            style: GoogleFonts.inter(
+              color: colors.textSecondary,
+              fontSize: 12.5,
+              height: 1.48,
+            ),
+          ),
+          if (section.steps.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ...section.steps.asMap().entries.map((entry) {
+              final stepIndex = entry.key + 1;
+              final stepText = entry.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8.0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    NeuBox(
+                      kind: NeuSurfaceKind.convex,
+                      depth: NeuDepth.subtle,
+                      isCircle: true,
+                      width: 20,
+                      height: 20,
+                      color: colors.accent.withValues(alpha: 0.16),
+                      borderColor: colors.accent.withValues(alpha: 0.4),
+                      child: Center(
+                        child: Text(
+                          '$stepIndex',
+                          style: GoogleFonts.firaCode(
+                            color: colors.accent,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        stepText,
+                        style: GoogleFonts.inter(
+                          color: colors.textPrimary,
+                          fontSize: 12,
+                          height: 1.42,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+          if (section.tip != null) ...[
+            const SizedBox(height: 10),
+            NeuBox(
+              kind: NeuSurfaceKind.recessed,
+              depth: NeuDepth.subtle,
+              borderRadius: 10,
+              padding: const EdgeInsets.all(11),
+              color: colors.accent.withValues(
+                alpha: colors.isDark ? 0.1 : 0.06,
+              ),
+              borderColor: colors.accent.withValues(alpha: 0.3),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.lightbulb_outline_rounded,
+                    size: 16,
+                    color: colors.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      section.tip!,
+                      style: GoogleFonts.inter(
+                        color: colors.textPrimary,
+                        fontSize: 11.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (section.shortcuts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2.0),
+                  child: Icon(
+                    Icons.keyboard_outlined,
+                    size: 15,
+                    color: colors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsets.only(top: 1.0),
+                  child: Text(
+                    'Shortcuts:',
+                    style: GoogleFonts.inter(
+                      color: colors.textMuted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 5,
+                    children: section.shortcuts.map((sc) {
+                      return _buildKbdPill(colors, sc);
+                    }).toList(),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+    /*
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
@@ -894,9 +1404,26 @@ class _UserManualDialogState extends State<UserManualDialog> {
         ],
       ),
     );
+    */
   }
 
   Widget _buildKbdPill(AppColors colors, String shortcut) {
+    // Gene - Dec, 4, 2026: Render manual hotkeys as 3D raised tactile keycaps
+    return NeuBox(
+      kind: NeuSurfaceKind.convex,
+      depth: NeuDepth.subtle,
+      borderRadius: 6,
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      child: Text(
+        shortcut,
+        style: GoogleFonts.firaCode(
+          color: colors.textPrimary,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+    /*
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
@@ -920,6 +1447,7 @@ class _UserManualDialogState extends State<UserManualDialog> {
         ),
       ),
     );
+    */
   }
 
   // ---------------------------------------------------------------------------
@@ -927,6 +1455,76 @@ class _UserManualDialogState extends State<UserManualDialog> {
   // ---------------------------------------------------------------------------
 
   Widget _buildFooter(AppColors colors) {
+    // Gene - Dec, 4, 2026: Wrap manual footer buttons in neumorphic shells while keeping native button types
+    return Container(
+      height: 54,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: colors.neuSurfaceLight.withValues(alpha: 0.35),
+      ),
+      child: Row(
+        children: [
+          NeuOutlinedButtonShell(
+            borderRadius: 8,
+            child: OutlinedButton.icon(
+              onPressed: _jumpToShortcuts,
+              icon: Icon(Icons.keyboard_outlined, size: 16, color: colors.accent),
+              label: Text(
+                'Keyboard Shortcuts',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colors.accent,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide.none,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              'Tip: Press F1 or Cmd+? anywhere in the app to toggle this manual.',
+              style: GoogleFonts.inter(
+                color: colors.textMuted,
+                fontSize: 11.5,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 12),
+          NeuAccentButtonShell(
+            borderRadius: 8,
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                foregroundColor: colors.textOnAccent,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: Text(
+                'Close',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -987,5 +1585,6 @@ class _UserManualDialogState extends State<UserManualDialog> {
         ],
       ),
     );
+    */
   }
 }

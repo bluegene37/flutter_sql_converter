@@ -4,6 +4,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../models/schema_relationship.dart';
 import '../models/unipaas_models.dart';
 import '../theme/app_theme.dart';
+// Gene - Dec, 4, 2026: Use neumorphic cards and recessed chips in schema table views
+import 'neumorphic.dart';
 import 'schema_chrome.dart';
 
 /// How the table list is ordered.
@@ -30,6 +32,23 @@ class SchemaTableGrid extends StatelessWidget {
         const targetWidth = 320.0;
         final columns = (constraints.maxWidth / targetWidth).floor().clamp(1, 6);
 
+        // Gene - Dec, 4, 2026: Increase grid spacing so raised card shadows stay crisp
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisExtent: 176,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
+          ),
+          itemCount: tables.length,
+          itemBuilder: (context, index) => _TableCard(
+            table: tables[index],
+            degree: graph.degreeOf(tables[index].name),
+            onTap: () => onOpen(tables[index]),
+          ),
+        );
+        /*
         return GridView.builder(
           padding: const EdgeInsets.all(16),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -45,6 +64,7 @@ class SchemaTableGrid extends StatelessWidget {
             onTap: () => onOpen(tables[index]),
           ),
         );
+        */
       },
     );
   }
@@ -81,6 +101,131 @@ class _TableCardState extends State<_TableCard> {
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         onTap: widget.onTap,
+        // Gene - Dec, 4, 2026: Render schema table card as a raised soft card with recessed column chips
+        child: NeuBox(
+          kind: _hovered ? NeuSurfaceKind.convex : NeuSurfaceKind.raised,
+          depth: _hovered ? NeuDepth.medium : NeuDepth.subtle,
+          borderRadius: 14,
+          duration: const Duration(milliseconds: 130),
+          padding: const EdgeInsets.all(14),
+          borderColor: _hovered ? colors.selectedBorder : colors.neuRim,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          table.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            color: colors.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (table.physicalName != table.name)
+                          Text(
+                            table.physicalName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.firaCode(
+                              color: colors.textMuted,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (table.dataSource.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: TablePill(
+                        name: table.dataSource,
+                        color: _dataSourceColor(table.dataSource, colors),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 9),
+              Text(
+                '${table.columnsInOrder.length} columns',
+                style: GoogleFonts.inter(
+                  color: colors.textSecondary,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 7),
+              // Keep the Wrap clipped inside the remaining card area so long column names never cover the footer.
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
+                    children: [
+                      for (final column in preview)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: colors.neuRecessed,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: colors.border.withValues(alpha: 0.45),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            column.name,
+                            style: GoogleFonts.firaCode(
+                              color: colors.textSecondary,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      if (remaining > 0)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Text(
+                            '+$remaining more',
+                            style: GoogleFonts.inter(
+                              color: colors.textMuted,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (widget.degree > 0)
+                Row(
+                  children: [
+                    Icon(Icons.link, size: 11, color: colors.statJoins),
+                    const SizedBox(width: 5),
+                    Text(
+                      widget.degree == 1
+                          ? '1 relationship'
+                          : '${widget.degree} relationships',
+                      style: GoogleFonts.inter(
+                        color: colors.statJoins,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        /*
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           padding: const EdgeInsets.all(13),
@@ -206,6 +351,7 @@ class _TableCardState extends State<_TableCard> {
             ],
           ),
         ),
+        */
       ),
     );
   }
@@ -245,6 +391,75 @@ class SchemaTableList extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
 
+    // Gene - Dec, 4, 2026: Enclose sortable table list inside a floating raised container
+    return NeuBox(
+      kind: NeuSurfaceKind.raised,
+      depth: NeuDepth.medium,
+      borderRadius: 16,
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.neuRecessed.withValues(alpha: 0.65),
+              border: Border(bottom: BorderSide(color: colors.border.withValues(alpha: 0.6))),
+            ),
+            child: Row(
+              children: [
+                SchemaHeaderCell(
+                  label: 'TABLE',
+                  flex: 4,
+                  onTap: () => onSort(TableSortField.name),
+                  active: sortField == TableSortField.name,
+                  ascending: ascending,
+                ),
+                SchemaHeaderCell(
+                  label: 'PHYSICAL NAME',
+                  flex: 4,
+                  onTap: () => onSort(TableSortField.physicalName),
+                  active: sortField == TableSortField.physicalName,
+                  ascending: ascending,
+                ),
+                SchemaHeaderCell(
+                  label: 'DATA SOURCE',
+                  flex: 3,
+                  onTap: () => onSort(TableSortField.dataSource),
+                  active: sortField == TableSortField.dataSource,
+                  ascending: ascending,
+                ),
+                SchemaHeaderCell(
+                  label: 'COLUMNS',
+                  flex: 2,
+                  onTap: () => onSort(TableSortField.columnCount),
+                  active: sortField == TableSortField.columnCount,
+                  ascending: ascending,
+                ),
+                SchemaHeaderCell(
+                  label: 'RELATIONSHIPS',
+                  flex: 2,
+                  onTap: () => onSort(TableSortField.relationships),
+                  active: sortField == TableSortField.relationships,
+                  ascending: ascending,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: tables.length,
+              itemBuilder: (context, index) => _TableRow(
+                table: tables[index],
+                degree: graph.degreeOf(tables[index].name),
+                onTap: () => onOpen(tables[index]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Column(
       children: [
         Container(
@@ -305,6 +520,7 @@ class SchemaTableList extends StatelessWidget {
         ),
       ],
     );
+    */
   }
 }
 

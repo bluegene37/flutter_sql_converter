@@ -26,6 +26,33 @@ class _DragHandleState extends State<DragHandle> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: (d) => widget.onDrag(d.delta.dx),
+        // Gene - Dec, 4, 2026: Replace 1px divider line with a centered pill grip
+        child: SizedBox(
+          width: 12,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: _active ? 4 : 3,
+              height: _active ? 48 : 34,
+              decoration: BoxDecoration(
+                color: _active ? colors.accent : colors.neuSurfaceLight,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: _active ? colors.accent : colors.borderSubtle.withValues(alpha: 0.7),
+                  width: 0.8,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: colors.neuShadowDark.withValues(alpha: colors.isDark ? 0.65 : 0.45),
+                    offset: const Offset(1, 1),
+                    blurRadius: 2,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        /*
         child: SizedBox(
           width: 7,
           child: Center(
@@ -36,6 +63,7 @@ class _DragHandleState extends State<DragHandle> {
             ),
           ),
         ),
+        */
       ),
     );
   }

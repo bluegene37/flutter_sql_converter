@@ -6,6 +6,8 @@ import '../models/unipaas_models.dart';
 import '../services/schema_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/format.dart';
+// Gene - Dec, 4, 2026: Use neumorphic toolbar, wells, and floating banners in SchemaView
+import '../widgets/neumorphic.dart';
 import '../widgets/schema_chrome.dart';
 import '../widgets/schema_detail_dialog.dart';
 import '../widgets/schema_programs_view.dart';
@@ -285,6 +287,64 @@ class _SchemaViewState extends State<SchemaView> {
   /// Sits where the progress bar goes once a sweep is running, so the browser
   /// stays put whether relationships are missing, arriving, or in.
   Widget _buildScanPrompt(AppColors colors) {
+    // Gene - Dec, 4, 2026: Render scan prompt inside a floating raised alert card
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: NeuBox(
+        kind: NeuSurfaceKind.raised,
+        depth: NeuDepth.subtle,
+        borderRadius: 12,
+        color: colors.warningBg,
+        borderColor: colors.warningBorder,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.hub_outlined,
+              size: 16,
+              color: colors.warningAccent,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Table relationships have not been scanned for this folder. '
+                'Tables are listed without their links.',
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: colors.warningText,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            NeuAccentButtonShell(
+              borderRadius: 8,
+              startColor: colors.warningAccent,
+              endColor: const Color(0xFFB45309),
+              child: ElevatedButton.icon(
+                onPressed: widget.onRescan,
+                icon: const Icon(Icons.hub_outlined, size: 14),
+                label: Text(
+                  'Scan relationships',
+                  style:
+                      GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  visualDensity: VisualDensity.compact,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    /*
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
       decoration: BoxDecoration(
@@ -344,12 +404,66 @@ class _SchemaViewState extends State<SchemaView> {
         ],
       ),
     );
+    */
   }
 
   Widget _buildScanProgress(AppColors colors) {
     final total = widget.scanTotal;
     final value = total > 0 ? widget.scanDone / total : null;
 
+    // Gene - Dec, 4, 2026: Render scan progress inside a floating card with recessed track
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: NeuBox(
+        kind: NeuSurfaceKind.raised,
+        depth: NeuDepth.subtle,
+        borderRadius: 12,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: colors.accent,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              total > 0
+                  ? 'Scanning program logic for table relationships… '
+                      '${widget.scanDone} of $total'
+                  : 'Scanning program logic for table relationships…',
+              style: GoogleFonts.inter(
+                color: colors.textSecondary,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: NeuBox(
+                kind: NeuSurfaceKind.recessed,
+                depth: NeuDepth.subtle,
+                borderRadius: 4,
+                padding: const EdgeInsets.all(1.5),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: value,
+                    minHeight: 4,
+                    color: colors.accent,
+                    backgroundColor: Colors.transparent,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    /*
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
       decoration: BoxDecoration(
@@ -393,6 +507,7 @@ class _SchemaViewState extends State<SchemaView> {
         ],
       ),
     );
+    */
   }
 
   Widget _buildToolbar(AppColors colors) {
@@ -409,6 +524,50 @@ class _SchemaViewState extends State<SchemaView> {
         // row goes away entirely rather than sitting there empty.
         final showFilters = _mode != SchemaViewMode.programs;
 
+        // Gene - Dec, 4, 2026: Raise schema toolbar into a floating soft card
+        return NeuBox(
+          kind: NeuSurfaceKind.raised,
+          depth: NeuDepth.medium,
+          borderRadius: 16,
+          margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  _buildModeToggle(colors, showLabels: showToggleLabels),
+                  const SizedBox(width: 12),
+                  Expanded(child: _buildSearchField(colors)),
+                  const SizedBox(width: 12),
+                  ..._buildCounts(
+                    colors,
+                    showTableCount: showTableCount,
+                    showColumnCount: showColumnCount,
+                  ),
+                  NeuInteractive(
+                    tooltip: 'Re-scan every program for table relationships',
+                    borderRadius: 9,
+                    depth: NeuDepth.subtle,
+                    padding: const EdgeInsets.all(7),
+                    onTap: widget.isScanning ? null : widget.onRescan,
+                    child: Icon(
+                      Icons.refresh,
+                      size: 16,
+                      color: widget.isScanning
+                          ? colors.textMuted
+                          : colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              if (showFilters) ...[
+                const SizedBox(height: 8),
+                _buildFilterRow(colors),
+              ],
+            ],
+          ),
+        );
+        /*
         return Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           decoration: BoxDecoration(
@@ -449,11 +608,48 @@ class _SchemaViewState extends State<SchemaView> {
             ],
           ),
         );
+        */
       },
     );
   }
 
   Widget _buildSearchField(AppColors colors) {
+    // Gene - Dec, 4, 2026: Place schema search input inside a recessed NeuWell
+    return NeuWell(
+      height: 34,
+      borderRadius: 10,
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        onChanged: (value) => setState(() => _query = value),
+        style: GoogleFonts.inter(color: colors.textPrimary, fontSize: 12.5),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: false,
+          hintText: _mode == SchemaViewMode.programs
+              ? 'Search programs…'
+              : 'Search tables, columns or data sources…',
+          hintStyle: GoogleFonts.inter(color: colors.inputHint, fontSize: 12.5),
+          prefixIcon: Icon(Icons.search, size: 16, color: colors.textMuted),
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 34, minHeight: 32),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  icon: Icon(Icons.close, size: 15, color: colors.textMuted),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                  },
+                ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+        ),
+      ),
+    );
+    /*
     return SizedBox(
       height: 32,
       child: TextField(
@@ -497,6 +693,7 @@ class _SchemaViewState extends State<SchemaView> {
         ),
       ),
     );
+    */
   }
 
   List<Widget> _buildCounts(
@@ -535,6 +732,49 @@ class _SchemaViewState extends State<SchemaView> {
   }
 
   Widget _buildFilterRow(AppColors colors) {
+    // Gene - Dec, 4, 2026: Leave vertical clearance so raised filter chip shadows do not clip
+    return SizedBox(
+      height: 34,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+        children: [
+          Center(child: _label('Source', colors)),
+          const SizedBox(width: 7),
+          SchemaFilterChip(
+            label: 'All',
+            selected: _dataSourceFilter == 'all',
+            onTap: () => setState(() => _dataSourceFilter = 'all'),
+          ),
+          for (final source in _dataSources) ...[
+            const SizedBox(width: 6),
+            SchemaFilterChip(
+              label: source.$1,
+              count: source.$2,
+              selected: _dataSourceFilter == source.$1,
+              onTap: () => setState(() => _dataSourceFilter = source.$1),
+            ),
+          ],
+          const SizedBox(width: 16),
+          Center(child: _label('Role', colors)),
+          const SizedBox(width: 7),
+          SchemaFilterChip(
+            label: 'All',
+            selected: _prefixFilter == 'all',
+            onTap: () => setState(() => _prefixFilter = 'all'),
+          ),
+          for (final prefix in _namePrefixes) ...[
+            const SizedBox(width: 6),
+            SchemaFilterChip(
+              label: prefix.$1,
+              selected: _prefixFilter == prefix.$2,
+              onTap: () => setState(() => _prefixFilter = prefix.$2),
+            ),
+          ],
+        ],
+      ),
+    );
+    /*
     return SizedBox(
       height: 26,
       child: ListView(
@@ -575,6 +815,7 @@ class _SchemaViewState extends State<SchemaView> {
         ],
       ),
     );
+    */
   }
 
   Widget _label(String text, AppColors colors) => Text(
@@ -594,6 +835,51 @@ class _SchemaViewState extends State<SchemaView> {
       (SchemaViewMode.programs, Icons.account_tree_outlined, 'Programs'),
     ];
 
+    // Gene - Dec, 4, 2026: Switch view mode toggle to NeuSegmentedTrack
+    return NeuSegmentedTrack(
+      borderRadius: 10,
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (mode, icon, label) in modes)
+            NeuSegment(
+              selected: _mode == mode,
+              tooltip: showLabels ? '' : label,
+              borderRadius: 7,
+              padding: EdgeInsets.symmetric(
+                horizontal: showLabels ? 10 : 8,
+                vertical: 5,
+              ),
+              onTap: () => setState(() => _mode = mode),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 13,
+                    color: _mode == mode ? colors.accent : colors.textMuted,
+                  ),
+                  if (showLabels) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: GoogleFonts.inter(
+                        color: _mode == mode
+                            ? colors.textPrimary
+                            : colors.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    /*
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
@@ -654,6 +940,7 @@ class _SchemaViewState extends State<SchemaView> {
         ],
       ),
     );
+    */
   }
 
   /// uniPaaS names tables by role: d for data, m for master, h for history,

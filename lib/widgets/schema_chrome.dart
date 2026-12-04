@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
+// Gene - Dec, 4, 2026: Use neumorphic primitives across schema pills and empty states
+import 'neumorphic.dart';
 
 /// Colour families for the SQL types the schema browser shows, so a column
 /// list can be read by shape before it is read by name.
@@ -36,6 +38,40 @@ class SchemaFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    // Gene - Dec, 4, 2026: Render schema filter chips with tactile press and raised idle state
+    return NeuInteractive(
+      onTap: onTap,
+      isActive: selected,
+      borderRadius: 9,
+      depth: NeuDepth.subtle,
+      activeColor: colors.selectedBg,
+      activeBorderColor: colors.selectedBorder,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.inter(
+              color: selected ? colors.accent : colors.textSecondary,
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+          if (count != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              '$count',
+              style: GoogleFonts.firaCode(
+                color: selected ? colors.accent : colors.textMuted,
+                fontSize: 10.5,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    /*
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(7),
@@ -74,6 +110,7 @@ class SchemaFilterChip extends StatelessWidget {
         ),
       ),
     );
+    */
   }
 }
 
@@ -92,6 +129,31 @@ class SchemaStatPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Gene - Dec, 4, 2026: Render schema stat counters as recessed pills
+    return NeuBox(
+      kind: NeuSurfaceKind.recessed,
+      depth: NeuDepth.subtle,
+      borderRadius: 9,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      color: color.withValues(alpha: 0.12),
+      borderColor: color.withValues(alpha: 0.32),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: GoogleFonts.inter(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+    /*
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
@@ -115,6 +177,7 @@ class SchemaStatPill extends StatelessWidget {
         ],
       ),
     );
+    */
   }
 }
 
@@ -134,6 +197,38 @@ class TablePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Gene - Dec, 4, 2026: Use raised interactive chip when clickable and soft recessed badge otherwise
+    final label = Text(
+      name,
+      style: GoogleFonts.firaCode(
+        color: color,
+        fontSize: 11.5,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+
+    if (onTap == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+        ),
+        child: label,
+      );
+    }
+
+    return NeuInteractive(
+      onTap: onTap,
+      borderRadius: 7,
+      depth: NeuDepth.subtle,
+      color: color.withValues(alpha: 0.12),
+      borderColor: color.withValues(alpha: 0.35),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: label,
+    );
+    /*
     final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
@@ -156,6 +251,7 @@ class TablePill extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(onTap: onTap, child: pill),
     );
+    */
   }
 }
 
@@ -253,8 +349,18 @@ class SchemaEmptyHint extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Gene - Dec, 4, 2026: Wrap schema empty-state icon in a raised circular medallion
+          NeuIconMedallion(
+            icon: icon,
+            size: 64,
+            iconSize: 28,
+            iconColor: colors.textMuted,
+            isCircle: true,
+          ),
+          /*
           Icon(icon, size: 34, color: colors.textMuted.withValues(alpha: 0.5)),
-          const SizedBox(height: 12),
+          */
+          const SizedBox(height: 14),
           Text(
             message,
             textAlign: TextAlign.center,

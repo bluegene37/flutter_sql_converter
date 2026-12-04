@@ -4,6 +4,8 @@ import '../app_info.dart';
 import '../services/update/update_controller.dart';
 import '../services/update/update_service.dart';
 import '../theme/app_theme.dart';
+// Gene - Dec, 4, 2026: Match header update check button to neumorphic icon buttons
+import 'neumorphic.dart';
 
 /// Header icon that runs a user-triggered update check, styled like the
 /// other header buttons. When an update is found the [UpdateGate] listener
@@ -43,6 +45,29 @@ class UpdateCheckButton extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final isChecking = controller.isChecking;
+        // Gene - Dec, 4, 2026: Use NeuInteractive so header update check matches other header controls
+        return NeuInteractive(
+          tooltip: 'Check for updates',
+          borderRadius: 10,
+          depth: NeuDepth.subtle,
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          onTap: isChecking ? null : () => _check(context),
+          child: isChecking
+              ? SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: colors.accent,
+                  ),
+                )
+              : Icon(
+                  Icons.system_update_alt_rounded,
+                  size: 15,
+                  color: colors.textSecondary,
+                ),
+        );
+        /*
         return Tooltip(
           message: 'Check for updates',
           child: InkWell(
@@ -72,6 +97,7 @@ class UpdateCheckButton extends StatelessWidget {
             ),
           ),
         );
+        */
       },
     );
   }
