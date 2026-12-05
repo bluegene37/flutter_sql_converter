@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+// Gene - Dec, 5, 2026: import AppInfo for compile-time STORE_BUILD check
+import '../../app_info.dart';
 import 'update_info.dart';
 import 'update_service.dart';
 
@@ -10,10 +12,19 @@ import 'update_service.dart';
 /// Plain [ChangeNotifier] — the app manages state with setState/listeners,
 /// so the controller is passed to the few widgets that need it.
 class UpdateController extends ChangeNotifier {
-  UpdateController({UpdateService? service})
-      : _service = service ?? UpdateService();
+  // Gene - Dec, 5, 2026: allow disabling self-updates in Microsoft Store builds and tests
+  // UpdateController({UpdateService? service})
+  //     : _service = service ?? UpdateService();
+  //
+  // final UpdateService _service;
+  UpdateController({UpdateService? service, bool? updatesDisabled})
+      : _service = service ?? UpdateService(),
+        _updatesDisabled = updatesDisabled ?? AppInfo.isStoreBuild;
 
   final UpdateService _service;
+  final bool _updatesDisabled;
+
+  bool get updatesDisabled => _updatesDisabled;
 
   UpdateInfo? _availableUpdate;
   UpdateCheckResult? _lastResult;
@@ -46,10 +57,31 @@ class UpdateController extends ChangeNotifier {
   /// the caller can show feedback.
   Future<void> checkManually() => _check(force: true, ignoreSkipped: true);
 
+  // Gene - Dec, 5, 2026: skip update checks when updates are disabled for Store builds
+  // Future<void> _check({
+  //   required bool force,
+  //   required bool ignoreSkipped,
+  // }) async {
+  //   _isChecking = true;
+  //   notifyListeners();
+  //   try {
+  //     final result = await _service.checkForUpdate(
+  //       force: force,
+  //       ignoreSkipped: ignoreSkipped,
+  //     );
+  //     _lastResult = result;
+  //     _availableUpdate =
+  //         result.status == UpdateStatus.available ? result.info : null;
+  //   } finally {
+  //     _isChecking = false;
+  //     notifyListeners();
+  //   }
+  // }
   Future<void> _check({
     required bool force,
     required bool ignoreSkipped,
   }) async {
+    if (_updatesDisabled) return;
     _isChecking = true;
     notifyListeners();
     try {
@@ -83,7 +115,36 @@ class UpdateController extends ChangeNotifier {
 
   /// Windows: download the installer and hand off to the silent install
   /// script (the app exits). Elsewhere: open the release page in the browser.
+  // Gene - Dec, 5, 2026: block external update installs in Store builds
+  // Future<void> applyUpdate() async {
+  //   final update = _availableUpdate;
+  //   if (update == null) return;
+  //   _installError = null;
+  //
+  //   if (platform == UpdatePlatform.windows && update.asset != null) {
+  //     _isDownloading = true;
+  //     _downloadProgress = 0;
+  //     notifyListeners();
+  //     try {
+  //       await _service.downloadAndInstallWindows(
+  //         update,
+  //         onProgress: (received, total) {
+  //           _downloadProgress = total > 0 ? received / total : 0;
+  //           notifyListeners();
+  //         },
+  //       );
+  //     } catch (e) {
+  //       _installError = e;
+  //     } finally {
+  //       _isDownloading = false;
+  //       notifyListeners();
+  //     }
+  //   } else {
+  //     await _service.openReleasePage(update);
+  //   }
+  // }
   Future<void> applyUpdate() async {
+    if (_updatesDisabled) return;
     final update = _availableUpdate;
     if (update == null) return;
     _installError = null;

@@ -118,3 +118,10 @@ docs/superpowers/
 /specs/
 /tool/qa_*.dart
 /scripts/extract_locate.py
+
+# Gene - Dec, 5, 2026: keep local Microsoft Store MSIX packages out of git
+/dist/
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle

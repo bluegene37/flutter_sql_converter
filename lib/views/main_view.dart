@@ -1733,7 +1733,13 @@ class _MainViewState extends State<MainView> {
               ),
               const SizedBox(width: 8),
 
-              if (widget.updateController != null) ...[
+              // Gene - Dec, 5, 2026: hide header update check button and spacer in Store builds
+              // if (widget.updateController != null) ...[
+              //   UpdateCheckButton(controller: widget.updateController!),
+              //   const SizedBox(width: 8),
+              // ],
+              if (widget.updateController != null &&
+                  !widget.updateController!.updatesDisabled) ...[
                 UpdateCheckButton(controller: widget.updateController!),
                 const SizedBox(width: 8),
               ],
@@ -1913,7 +1919,13 @@ class _MainViewState extends State<MainView> {
               const SizedBox(width: 8),
 
               // Check for Updates Button
-              if (widget.updateController != null) ...[
+              // Gene - Dec, 5, 2026: hide header update check button and spacer in Store builds
+              // if (widget.updateController != null) ...[
+              //   UpdateCheckButton(controller: widget.updateController!),
+              //   const SizedBox(width: 8),
+              // ],
+              if (widget.updateController != null &&
+                  !widget.updateController!.updatesDisabled) ...[
                 UpdateCheckButton(controller: widget.updateController!),
                 const SizedBox(width: 8),
               ],
@@ -2084,8 +2096,16 @@ class _MainViewState extends State<MainView> {
                 Row(
                   children: [
                     Expanded(
+                      // Gene - Dec, 5, 2026: align About copyright with genexis.dev publisher metadata
+                      // child: Text(
+                      //   '© 2026 UniPaaS Tools. All rights reserved.',
+                      //   style: GoogleFonts.inter(
+                      //     color: colors.textMuted,
+                      //     fontSize: 11,
+                      //   ),
+                      // ),
                       child: Text(
-                        '© 2026 UniPaaS Tools. All rights reserved.',
+                        '© 2026 genexis.dev. All rights reserved.',
                         style: GoogleFonts.inter(
                           color: colors.textMuted,
                           fontSize: 11,

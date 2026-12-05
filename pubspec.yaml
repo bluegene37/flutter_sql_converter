@@ -3,7 +3,9 @@ description: "A high-performance desktop workbench that converts Magic UniPaaS/X
 
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 
-version: 1.0.4+1
+# Gene - Dec, 5, 2026: bump version to 1.0.5+2 for Microsoft Store release
+# version: 1.0.4+1
+version: 1.0.5+2
 
 environment:
   sdk: ^3.12.2
@@ -60,8 +62,11 @@ msix_config:
   display_name: "MagicSoftSQL"
   publisher_display_name: "genexis.dev"
   identity_name: "dev.genexis.magicsoftsql"
-  msix_version: "1.0.4.0"
-  logo_path: "windows/runner/resources/app_icon.ico"
+  # Gene - Dec, 5, 2026: sync msix_version with 1.0.5 and use 1024x1024 PNG logo for Store tiles
+  # msix_version: "1.0.4.0"
+  # logo_path: "windows/runner/resources/app_icon.ico"
+  msix_version: "1.0.5.0"
+  logo_path: "assets/icon/app_icon.png"
   capabilities: "internetClient"
 
 # Inno Setup installer (setup.exe for direct distribution) — build on Windows with:

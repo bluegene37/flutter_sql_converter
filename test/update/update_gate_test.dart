@@ -120,4 +120,29 @@ void main() {
     expect(find.text('Install & Restart'), findsOneWidget);
     expect(find.text('Download'), findsNothing);
   });
+
+  // Gene - Dec, 5, 2026: verify UpdateGate skips checks and dialog when updatesDisabled is true
+  testWidgets('does not check or show dialog when updatesDisabled is true', (
+    tester,
+  ) async {
+    var fetchCalls = 0;
+    final controller = UpdateController(
+      updatesDisabled: true,
+      service: UpdateService(
+        currentVersion: '1.0.0',
+        platform: UpdatePlatform.windows,
+        fetchRelease: (_) async {
+          fetchCalls++;
+          return release('v2.0.0');
+        },
+      ),
+    );
+
+    await tester.pumpWidget(host(controller));
+    await tester.pumpAndSettle();
+
+    expect(fetchCalls, 0);
+    expect(find.text('app body'), findsOneWidget);
+    expect(find.text('Update Available'), findsNothing);
+  });
 }

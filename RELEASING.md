@@ -75,11 +75,57 @@ dart run inno_bundle:build --release --no-app
 # → build/windows/x64/installer/*.exe
 ```
 
-### MSIX (optional, for Microsoft Store / enterprise deployment)
+<!-- Gene - Dec, 5, 2026: document Microsoft Store MSIX packaging, CI secrets, STORE_BUILD, and submission checks -->
+<!-- ### MSIX (optional, for Microsoft Store / enterprise deployment) -->
+<!-- ```bash -->
+<!-- dart run msix:create -->
+<!-- ``` -->
+### Microsoft Store (`.msix`)
 
-```bash
-dart run msix:create
+Microsoft Store builds compile with `--dart-define=STORE_BUILD=true` (disabling the GitHub Releases self-updater to follow Microsoft Store Policy 10.2) and package unsigned via `dart run msix:create --store` so Microsoft signs the package upon Partner Center ingestion.
+
+#### 1. GitHub Actions Secrets (Store Artifact Pipeline)
+
+Add these secrets from **Partner Center → Product management → Product identity** under **Settings → Secrets and variables → Actions** to enable the `windows-store-msix` job in [`.github/workflows/release.yml`](.github/workflows/release.yml):
+
+| Secret | Value |
+| :--- | :--- |
+| `MSSTORE_IDENTITY_NAME` | Partner Center `Package/Identity/Name` (`<YOUR_MSSTORE_IDENTITY_NAME>`) |
+| `MSSTORE_PUBLISHER` | Partner Center `Package/Identity/Publisher` (`CN=<YOUR-PUBLISHER-GUID>`) |
+| `MSSTORE_DISPLAY_NAME` | Reserved Store display name (`MagicSoftSQL`) |
+| `MSSTORE_PUBLISHER_DISPLAY_NAME` | Partner Center `Package/Properties/PublisherDisplayName` (`genexis.dev`) |
+
+When `MSSTORE_IDENTITY_NAME` and `MSSTORE_PUBLISHER` are set, releases build `dist/magicsoftsql-<version>-msstore.msix` and upload it as the `windows-store-msix` GitHub Actions workflow artifact (never attached to public GitHub Releases, because unsigned `--store` packages cannot be sideloaded directly).
+
+#### 2. GitHub Actions Secrets (Automated Store Publishing via `msstore`)
+
+To enable the `publish-windows-store` job (`microsoft/microsoft-store-apppublisher@v1.4`), add:
+
+| Secret | Value |
+| :--- | :--- |
+| `AZURE_AD_TENANT_ID` | Microsoft Entra ID Directory (tenant) ID (`<YOUR_AZURE_AD_TENANT_ID>`) |
+| `AZURE_AD_CLIENT_ID` | Microsoft Entra ID Application (client) ID linked in Partner Center (`<YOUR_AZURE_AD_CLIENT_ID>`) |
+| `AZURE_AD_CLIENT_SECRET` | Client secret for the linked Entra ID app registration (`<YOUR_AZURE_AD_CLIENT_SECRET>`) |
+| `STORE_SELLER_ID` | Partner Center Seller ID (`<YOUR_STORE_SELLER_ID>`) |
+| `STORE_PRODUCT_ID` | App-specific 12-character Store ID (`<YOUR_STORE_PRODUCT_ID>`) |
+
+- **Automated & Manual Runs:** `publish-windows-store` runs on `v*` tag pushes or on `workflow_dispatch` with `publish_to_store: true` (pass `store_draft: true` to upload as a draft with `--noCommit`).
+- **First Submission Prerequisite:** Microsoft Partner Center requires creating and submitting the very first release manually in Partner Center before `msstore publish` can automate subsequent submissions.
+
+#### 3. Local Microsoft Store MSIX Build (Windows)
+
+```powershell
+$env:MSSTORE_IDENTITY_NAME = "<YOUR_MSSTORE_IDENTITY_NAME>"
+$env:MSSTORE_PUBLISHER = "CN=<YOUR-PUBLISHER-GUID>"
+.\scripts\build_windows_store_msix.ps1
+# Output: dist/magicsoftsql-<version>-msstore.msix
 ```
+
+#### 4. Partner Center Pre-Submission Checks
+
+- **WACK Verification:** Run the **Windows App Certification Kit (WACK)** on Windows against the built release before uploading.
+- **`runFullTrust` Justification:** Flutter Windows desktop apps declare `runFullTrust` automatically. Explain in Partner Center submission notes that MagicSoftSQL is a Win32 Flutter desktop workbench that reads user-selected UniPaaS/XPA XML folders and writes `.sql` exports locally on-device with no background services or elevated privileges.
+- **Privacy Policy URL:** Use `https://genexis.dev/privacy` (repo mirror in [`PRIVACY.md`](PRIVACY.md)).
 
 ## Code signing
 
@@ -122,10 +168,17 @@ For local testing without a commercial certificate, create and sign with a self-
 .\scripts\sign_windows.ps1 -CreateSelfSigned -CertPassword "<choose-a-password>"
 ```
 
+<!-- Gene - Dec, 5, 2026: distinguish direct Windows installer signing vs Microsoft Store MSIX ingestion -->
 #### 3. MSIX signing (Store & Enterprise)
 
-- **Microsoft Store**: Submit the unsigned `.msix` created with `dart run msix:create`. Microsoft signs it automatically during certification.
+- **Microsoft Store**: Build unsigned with `--dart-define=STORE_BUILD=true` via `scripts/build_windows_store_msix.ps1` (`dart run msix:create --store`). Microsoft signs it automatically during certification.
 - **Direct / Sideloading**: Set `certificate_path`, `certificate_password`, and `publisher` (matching the certificate Subject) in `pubspec.yaml` under `msix_config`.
+
+| Channel | Signing Status | Notes |
+| :--- | :--- | :--- |
+| **Windows (`.exe`)** | Signed when `WINDOWS_CERT_BASE64` + `WINDOWS_CERT_PASSWORD` secrets are set | Unsigned builds trigger SmartScreen until signed |
+| **Microsoft Store (`.msix`)** | Unsigned `--store` package signed by Microsoft upon Store ingestion | Requires `MSSTORE_*` (and `AZURE_AD_*`/`STORE_*` for automated publish) |
+| **macOS (`.dmg`)** | Developer ID signed & notarized when Apple secrets / Keychain profile are configured | Notarized builds clear Gatekeeper without warnings |
 
 <!-- Previous text:
 ### macOS
@@ -142,45 +195,22 @@ macOS releases are distributed outside the App Store as a drag-to-install `.dmg`
 
 #### 1. Signing & Notarization requirements
 
-- **Developer ID Application Certificate**: Installed in macOS Keychain (Identity: `Developer ID Application: Gene Ray Medel (T7LB768N2Z)`).
-- **Apple Development Team ID**: `T7LB768N2Z` (configured in `macos/Runner/Configs/AppInfo.xcconfig`).
+- **Developer ID Application Certificate**: Installed in macOS Keychain (`Developer ID Application: <Your Name> (<YOUR_TEAM_ID>)`).
+- **Apple Development Team ID**: `<YOUR_TEAM_ID>` (configured in `macos/Runner/Configs/AppInfo.xcconfig`).
 - **Hardened Runtime & Entitlements**: Frameworks and app bundle are signed with `--options runtime` and `macos/Runner/Release.entitlements`.
 - **Notarization**: Apple `notarytool` submits the DMG to Apple and staples the ticket with `stapler`.
 
-<!-- Previous text:
-#### 2. One-time Setup for Notarization (Apple ID App-Specific Password)
-
-Generate an App-Specific Password at [appleid.apple.com](https://appleid.apple.com) under **Sign-In and Security → App-Specific Passwords**.
-
-Store the credentials in your macOS Keychain:
-
-```bash
-xcrun notarytool store-credentials "notarytool-profile" \
-  --apple-id "bluegene37@outlook.com" \
-  --team-id "T7LB768N2Z"
-```
-*(Enter your generated app-specific password when prompted).*
-
-#### 3. Building, Signing, and Notarizing Locally
-
-Run the DMG build script with the notary profile:
-
-```bash
-NOTARY_PROFILE="notarytool-profile" bash scripts/build_macos_dmg.sh
-```
--->
-
-<!-- Gene - Oct 09, 2026: Updated instructions to document auto-detection of existing 'batterie-notary' profile -->
+<!-- Gene - Dec, 5, 2026: remove personal Apple ID and Team ID literals per zero-secrets policy -->
 #### 2. Notarization Credentials (`batterie-notary`)
 
-`scripts/build_macos_dmg.sh` automatically detects your existing stored Keychain profile `batterie-notary` (shared with the `batterie` and `snipsnap` projects).
+`scripts/build_macos_dmg.sh` automatically detects your stored Keychain profile `batterie-notary`.
 
 If setting up on a new Mac or creating a fresh profile, generate an App-Specific Password at [appleid.apple.com](https://appleid.apple.com) and store it:
 
 ```bash
 xcrun notarytool store-credentials "batterie-notary" \
-  --apple-id "bluegene37@outlook.com" \
-  --team-id "T7LB768N2Z"
+  --apple-id "<your-apple-id@example.com>" \
+  --team-id "<YOUR_TEAM_ID>"
 ```
 
 #### 3. Building, Signing, and Notarizing Locally
@@ -227,9 +257,9 @@ To enable automated macOS signing and notarization on CI runners (`macos-latest`
 
 - `MACOS_CERTIFICATE_BASE64`: Base64-encoded `.p12` export of your Developer ID Application certificate and private key.
 - `MACOS_CERTIFICATE_PASSWORD`: Password protecting the `.p12` file.
-- `MACOS_APPLE_ID`: Your Apple ID email (`bluegene37@outlook.com`).
+- `MACOS_APPLE_ID`: Your Apple ID email (`<your-apple-id@example.com>`).
 - `MACOS_APP_SPECIFIC_PASSWORD`: Your Apple app-specific password.
-- `MACOS_TEAM_ID`: Your Apple Team ID (`T7LB768N2Z`).
+- `MACOS_TEAM_ID`: Your Apple Team ID (`<YOUR_TEAM_ID>`).
 
 If secrets are not configured, CI produces clean unsigned builds while local builds use your Keychain certificate.
 

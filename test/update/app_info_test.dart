@@ -20,4 +20,19 @@ void main() {
     final pubspecVersion = match!.group(1)!.split('+').first;
     expect(AppInfo.appVersion, pubspecVersion);
   });
+
+  // Gene - Dec, 5, 2026: enforce msix_version lockstep and default STORE_BUILD flag
+  test('msix_version in pubspec.yaml mirrors appVersion with trailing .0', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final match = RegExp(
+      r'^\s*msix_version:\s*"?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)"?',
+      multiLine: true,
+    ).firstMatch(pubspec);
+    expect(match, isNotNull, reason: 'pubspec.yaml must declare msix_version');
+    expect(match!.group(1), '${AppInfo.appVersion}.0');
+  });
+
+  test('isStoreBuild defaults to false for direct GitHub releases', () {
+    expect(AppInfo.isStoreBuild, isFalse);
+  });
 }

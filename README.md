@@ -4,7 +4,9 @@
   <img src="assets/logo.png" alt="MagicSoftSQL Logo" width="128" height="128" />
 </p>
 
-[![Version](https://img.shields.io/badge/version-1.0.4-06B6D4?style=flat-square)](https://github.com/your-org/flutter_sql_converter)
+<!-- Gene - Dec, 5, 2026: update version badge to 1.0.5 and fix repo URL -->
+<!-- [![Version](https://img.shields.io/badge/version-1.0.4-06B6D4?style=flat-square)](https://github.com/your-org/flutter_sql_converter) -->
+[![Version](https://img.shields.io/badge/version-1.0.5-06B6D4?style=flat-square)](https://github.com/bluegene37/flutter_sql_converter)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&style=flat-square)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&style=flat-square)](https://dart.dev)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-3B82F6?style=flat-square)](#)
@@ -118,9 +120,17 @@ bash scripts/build_macos_dmg.sh
 flutter build windows --release
 dart run inno_bundle:build --release --no-app
 
+<!-- Gene - Dec, 5, 2026: document Microsoft Store MSIX build script and link privacy policy -->
+<!-- # Output: build/windows/x64/installer/*.exe -->
+<!-- # Optional MSIX package (Microsoft Store / enterprise): dart run msix:create -->
 # Output: build/windows/x64/installer/*.exe
-# Optional MSIX package (Microsoft Store / enterprise): dart run msix:create
+
+# Microsoft Store MSIX package (requires Partner Center IdentityName & Publisher):
+# .\scripts\build_windows_store_msix.ps1 -IdentityName "<YOUR_IDENTITY_NAME>" -Publisher "CN=<YOUR-PUBLISHER-GUID>"
+# Output: dist/magicsoftsql-<version>-msstore.msix
 ```
+
+See [PRIVACY.md](PRIVACY.md) for privacy policy details (hosted at [https://genexis.dev/privacy](https://genexis.dev/privacy)).
 
 ---
 

@@ -118,4 +118,37 @@ void main() {
     expect(controller.platform, UpdatePlatform.macos);
     expect(controller.currentVersion, '1.0.0');
   });
+
+  // Gene - Dec, 5, 2026: verify updatesDisabled turns update checks and installs into no-ops
+  test('updatesDisabled skips silent/manual checks and applyUpdate', () async {
+    var fetchCalls = 0;
+    final controller = UpdateController(
+      updatesDisabled: true,
+      service: UpdateService(
+        currentVersion: '1.0.0',
+        platform: UpdatePlatform.windows,
+        fetchRelease: (_) async {
+          fetchCalls++;
+          return release('v9.9.9');
+        },
+      ),
+    );
+
+    expect(controller.updatesDisabled, isTrue);
+    await controller.checkSilently();
+    expect(fetchCalls, 0);
+    expect(controller.isChecking, isFalse);
+    expect(controller.availableUpdate, isNull);
+    expect(controller.lastResult, isNull);
+
+    await controller.checkManually();
+    expect(fetchCalls, 0);
+    expect(controller.isChecking, isFalse);
+    expect(controller.availableUpdate, isNull);
+    expect(controller.lastResult, isNull);
+
+    await controller.applyUpdate();
+    expect(fetchCalls, 0);
+    expect(controller.isDownloading, isFalse);
+  });
 }

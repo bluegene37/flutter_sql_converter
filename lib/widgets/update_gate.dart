@@ -20,9 +20,20 @@ class UpdateGate extends StatefulWidget {
 class _UpdateGateState extends State<UpdateGate> {
   bool _dialogVisible = false;
 
+  // Gene - Dec, 5, 2026: skip startup update check when updates are disabled for Store builds
+  // @override
+  // void initState() {
+  //   super.initState();
+  //   widget.controller.addListener(_onUpdateStateChanged);
+  //   WidgetsBinding.instance.addPostFrameCallback((_) {
+  //     if (!mounted) return;
+  //     widget.controller.checkSilently();
+  //   });
+  // }
   @override
   void initState() {
     super.initState();
+    if (widget.controller.updatesDisabled) return;
     widget.controller.addListener(_onUpdateStateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -36,8 +47,18 @@ class _UpdateGateState extends State<UpdateGate> {
     super.dispose();
   }
 
+  // Gene - Dec, 5, 2026: never open update dialog when updates are disabled
+  // void _onUpdateStateChanged() {
+  //   if (!mounted || _dialogVisible) return;
+  //   if (widget.controller.availableUpdate == null) return;
+  //   _dialogVisible = true;
+  //   showDialog<void>(
+  //     context: context,
+  //     builder: (_) => UpdateDialog(controller: widget.controller),
+  //   ).whenComplete(() => _dialogVisible = false);
+  // }
   void _onUpdateStateChanged() {
-    if (!mounted || _dialogVisible) return;
+    if (!mounted || _dialogVisible || widget.controller.updatesDisabled) return;
     if (widget.controller.availableUpdate == null) return;
     _dialogVisible = true;
     showDialog<void>(

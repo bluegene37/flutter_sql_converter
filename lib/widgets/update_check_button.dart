@@ -38,8 +38,13 @@ class UpdateCheckButton extends StatelessWidget {
     }
   }
 
+  // Gene - Dec, 5, 2026: hide update check button in Store builds
+  // @override
+  // Widget build(BuildContext context) {
+  //   final colors = AppColors.of(context);
   @override
   Widget build(BuildContext context) {
+    if (controller.updatesDisabled) return const SizedBox.shrink();
     final colors = AppColors.of(context);
     return ListenableBuilder(
       listenable: controller,
