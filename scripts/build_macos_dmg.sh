@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the macOS release app and packages it as a drag-to-install DMG.
+# Gene - Dec, 5, 2026: rename macOS app and DMG output to QueryBridge
 # Output: build/MagicSoftSQL-<version>.dmg
+# Output: build/QueryBridge-<version>.dmg
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,9 +25,13 @@ cd "$(dirname "$0")/.."
 # Gene - Oct 7, 2026: Added Apple Developer ID code signing, hardened runtime, DMG signing, and Apple notarization support
 flutter build macos --release
 
-APP="build/macos/Build/Products/Release/MagicSoftSQL.app"
+# Gene - Dec, 5, 2026: package QueryBridge.app into QueryBridge-<version>.dmg
+# APP="build/macos/Build/Products/Release/MagicSoftSQL.app"
+# VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d ' ')
+# OUT="build/MagicSoftSQL-${VERSION}.dmg"
+APP="build/macos/Build/Products/Release/QueryBridge.app"
 VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d ' ')
-OUT="build/MagicSoftSQL-${VERSION}.dmg"
+OUT="build/QueryBridge-${VERSION}.dmg"
 ENTITLEMENTS="macos/Runner/Release.entitlements"
 
 # Previous inlined signing logic:
@@ -70,7 +76,8 @@ ln -s /Applications "$STAGE/Applications"
 
 rm -f "$OUT"
 echo "==> Creating DMG: $OUT"
-hdiutil create -volname "MagicSoftSQL" -srcfolder "$STAGE" -ov -format UDZO "$OUT"
+# hdiutil create -volname "MagicSoftSQL" -srcfolder "$STAGE" -ov -format UDZO "$OUT"
+hdiutil create -volname "QueryBridge" -srcfolder "$STAGE" -ov -format UDZO "$OUT"
 echo "Created $OUT"
 
 # 3. Sign the DMG
@@ -124,8 +131,8 @@ else
   echo "    To notarize with Apple so Gatekeeper allows double-click open without prompts:"
   echo "    1. Store your notary credentials once (requires an Apple ID App-Specific Password):"
   echo "       xcrun notarytool store-credentials \"notarytool-profile\" \\"
-  echo "         --apple-id \"bluegene37@outlook.com\" \\"
-  echo "         --team-id \"T7LB768N2Z\""
+  echo "         --apple-id \"<your-apple-id@example.com>\" \\"
+  echo "         --team-id \"<YOUR_TEAM_ID>\""
   echo "    2. Run notarization & stapling:"
   echo "       xcrun notarytool submit \"$OUT\" --keychain-profile \"notarytool-profile\" --wait"
   echo "       xcrun stapler staple \"$OUT\""

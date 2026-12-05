@@ -1,7 +1,10 @@
-# MagicSoftSQL
+<!-- Gene - Dec, 5, 2026: rename project title and outputs to QueryBridge -->
+<!-- # MagicSoftSQL -->
+# QueryBridge
 
 <p align="center">
-  <img src="assets/logo.png" alt="MagicSoftSQL Logo" width="128" height="128" />
+  <!-- <img src="assets/logo.png" alt="MagicSoftSQL Logo" width="128" height="128" /> -->
+  <img src="assets/logo.png" alt="QueryBridge Logo" width="128" height="128" />
 </p>
 
 <!-- Gene - Dec, 5, 2026: update version badge to 1.0.5 and fix repo URL -->
@@ -110,8 +113,8 @@ automatically via [GitHub Actions](.github/workflows/release.yml).
 # Builds the release .app and packages a drag-to-install DMG
 bash scripts/build_macos_dmg.sh
 
-# Output: build/MagicSoftSQL-<version>.dmg
-# (raw app: build/macos/Build/Products/Release/MagicSoftSQL.app)
+# Output: build/QueryBridge-<version>.dmg
+# (raw app: build/macos/Build/Products/Release/QueryBridge.app)
 ```
 
 #### Windows — Installer (setup.exe)
@@ -127,7 +130,7 @@ dart run inno_bundle:build --release --no-app
 
 # Microsoft Store MSIX package (requires Partner Center IdentityName & Publisher):
 # .\scripts\build_windows_store_msix.ps1 -IdentityName "<YOUR_IDENTITY_NAME>" -Publisher "CN=<YOUR-PUBLISHER-GUID>"
-# Output: dist/magicsoftsql-<version>-msstore.msix
+# Output: dist/querybridge-<version>-msstore.msix
 ```
 
 See [PRIVACY.md](PRIVACY.md) for privacy policy details (hosted at [https://genexis.dev/privacy](https://genexis.dev/privacy)).

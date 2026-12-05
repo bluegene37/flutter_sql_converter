@@ -15,7 +15,9 @@
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleDisplayName</key>
-	<string>MagicSoftSQL</string>
+	<!-- Gene - Dec, 5, 2026: rename macOS bundle display name to QueryBridge -->
+	<!-- <string>MagicSoftSQL</string> -->
+	<string>QueryBridge</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 	<key>CFBundlePackageType</key>

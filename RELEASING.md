@@ -1,9 +1,12 @@
-# Releasing MagicSoftSQL
+<!-- Gene - Dec, 5, 2026: rename app references and paths in RELEASING.md to QueryBridge -->
+<!-- # Releasing MagicSoftSQL -->
+# Releasing QueryBridge
 
 Desktop-only release guide: **Windows** (Inno Setup installer + optional MSIX)
 and **macOS** (DMG).
 
-App identity: `dev.genexis.magicsoftsql` · Display name: **MagicSoftSQL**
+<!-- App identity: `dev.genexis.magicsoftsql` · Display name: **MagicSoftSQL** -->
+App identity: `dev.genexis.querybridge` · Display name: **QueryBridge**
 
 ## Versioning
 
@@ -62,7 +65,7 @@ work, every release must keep to:
 
 ```bash
 bash scripts/build_macos_dmg.sh
-# → build/MagicSoftSQL-<version>.dmg
+# → build/QueryBridge-<version>.dmg
 ```
 
 ### Windows installer (on Windows)
@@ -92,10 +95,10 @@ Add these secrets from **Partner Center → Product management → Product ident
 | :--- | :--- |
 | `MSSTORE_IDENTITY_NAME` | Partner Center `Package/Identity/Name` (`<YOUR_MSSTORE_IDENTITY_NAME>`) |
 | `MSSTORE_PUBLISHER` | Partner Center `Package/Identity/Publisher` (`CN=<YOUR-PUBLISHER-GUID>`) |
-| `MSSTORE_DISPLAY_NAME` | Reserved Store display name (`MagicSoftSQL`) |
+| `MSSTORE_DISPLAY_NAME` | Reserved Store display name (`QueryBridge`) |
 | `MSSTORE_PUBLISHER_DISPLAY_NAME` | Partner Center `Package/Properties/PublisherDisplayName` (`genexis.dev`) |
 
-When `MSSTORE_IDENTITY_NAME` and `MSSTORE_PUBLISHER` are set, releases build `dist/magicsoftsql-<version>-msstore.msix` and upload it as the `windows-store-msix` GitHub Actions workflow artifact (never attached to public GitHub Releases, because unsigned `--store` packages cannot be sideloaded directly).
+When `MSSTORE_IDENTITY_NAME` and `MSSTORE_PUBLISHER` are set, releases build `dist/querybridge-<version>-msstore.msix` and upload it as the `windows-store-msix` GitHub Actions workflow artifact (never attached to public GitHub Releases, because unsigned `--store` packages cannot be sideloaded directly).
 
 #### 2. GitHub Actions Secrets (Automated Store Publishing via `msstore`)
 
@@ -118,13 +121,13 @@ To enable the `publish-windows-store` job (`microsoft/microsoft-store-apppublish
 $env:MSSTORE_IDENTITY_NAME = "<YOUR_MSSTORE_IDENTITY_NAME>"
 $env:MSSTORE_PUBLISHER = "CN=<YOUR-PUBLISHER-GUID>"
 .\scripts\build_windows_store_msix.ps1
-# Output: dist/magicsoftsql-<version>-msstore.msix
+# Output: dist/querybridge-<version>-msstore.msix
 ```
 
 #### 4. Partner Center Pre-Submission Checks
 
 - **WACK Verification:** Run the **Windows App Certification Kit (WACK)** on Windows against the built release before uploading.
-- **`runFullTrust` Justification:** Flutter Windows desktop apps declare `runFullTrust` automatically. Explain in Partner Center submission notes that MagicSoftSQL is a Win32 Flutter desktop workbench that reads user-selected UniPaaS/XPA XML folders and writes `.sql` exports locally on-device with no background services or elevated privileges.
+- **`runFullTrust` Justification:** Flutter Windows desktop apps declare `runFullTrust` automatically. Explain in Partner Center submission notes that QueryBridge is a Win32 Flutter desktop workbench that reads user-selected UniPaaS/XPA XML folders and writes `.sql` exports locally on-device with no background services or elevated privileges.
 - **Privacy Policy URL:** Use `https://genexis.dev/privacy` (repo mirror in [`PRIVACY.md`](PRIVACY.md)).
 
 ## Code signing
@@ -223,8 +226,8 @@ bash scripts/build_macos_dmg.sh
 
 This single command will:
 1. Build `flutter build macos --release`.
-2. Run `scripts/sign_macos_app.sh` to sign embedded frameworks (`objective_c.framework`, `FlutterMacOS.framework`, `App.framework`, and plugins) and `MagicSoftSQL.app` with hardened runtime, secure timestamps, and entitlements.
-3. Create `build/MagicSoftSQL-<version>.dmg`.
+2. Run `scripts/sign_macos_app.sh` to sign embedded frameworks (`objective_c.framework`, `FlutterMacOS.framework`, `App.framework`, and plugins) and `QueryBridge.app` with hardened runtime, secure timestamps, and entitlements.
+3. Create `build/QueryBridge-<version>.dmg`.
 4. Sign the DMG container with `Developer ID Application`.
 5. Submit the DMG to Apple's Notary Service and wait for approval.
 6. Staple the notarization ticket to the DMG (`xcrun stapler staple`).
@@ -236,18 +239,18 @@ This single command will:
 To sign an already-built `.app` bundle separately without rebuilding or packaging a DMG:
 
 ```bash
-bash scripts/sign_macos_app.sh build/macos/Build/Products/Release/MagicSoftSQL.app
+bash scripts/sign_macos_app.sh build/macos/Build/Products/Release/QueryBridge.app
 ```
 
 #### Why Gatekeeper Says "Will Damage Your Computer / Move to Trash"
 
 When an app is downloaded from the internet, macOS applies the `com.apple.quarantine` attribute.
 - If an app is **signed with Developer ID but NOT NOTARIZED by Apple**, macOS Gatekeeper rejects it with:
-  *"MagicSoftSQL will damage your computer. You should move it to the Trash"* or *"Apple cannot check it for malicious software"*.
+  *"QueryBridge will damage your computer. You should move it to the Trash"* or *"Apple cannot check it for malicious software"*.
 - **The fix is Apple Notarization**: Submitting the DMG to Apple (`xcrun notarytool submit`) and stapling the ticket (`xcrun stapler staple`). Once stapled, macOS validates the Apple ticket and allows users to open the app with a normal confirmation prompt.
 - For local testing before notarization, you can strip quarantine with:
   ```bash
-  xattr -d com.apple.quarantine /path/to/downloaded/MagicSoftSQL.dmg
+  xattr -d com.apple.quarantine /path/to/downloaded/QueryBridge.dmg
   ```
 
 
@@ -278,7 +281,7 @@ dart run flutter_launcher_icons
 - `inno_bundle: id:` in pubspec.yaml is the installer's upgrade identity
   (AppId). Changing it makes new installs stop upgrading old ones.
 - `PRODUCT_BUNDLE_IDENTIFIER` (macOS) and `identity_name` (MSIX) are the
-  app's identity: `dev.genexis.magicsoftsql`.
+  app's identity: `dev.genexis.querybridge`.
 
 ## Pre-release checklist
 

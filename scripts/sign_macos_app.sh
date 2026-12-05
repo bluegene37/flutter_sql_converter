@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Gene - Dec, 5, 2026: rename default macOS app bundle target to QueryBridge.app
 # Gene - Oct 7, 2026: Standalone macOS code signing script for MagicSoftSQL.app.
+# Standalone macOS code signing script for QueryBridge.app.
 # Signs nested frameworks, dylibs, and the main application bundle with
 # Developer ID Application, Hardened Runtime (--options runtime), secure timestamps,
 # and Release entitlements required by Apple Gatekeeper and Notarization.
 
 # Navigate to project root
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET="${1:-build/macos/Build/Products/Release/MagicSoftSQL.app}"
+# TARGET="${1:-build/macos/Build/Products/Release/MagicSoftSQL.app}"
+TARGET="${1:-build/macos/Build/Products/Release/QueryBridge.app}"
 
 if [[ "$TARGET" != /* ]]; then
   if [ -d "$PWD/$TARGET" ]; then

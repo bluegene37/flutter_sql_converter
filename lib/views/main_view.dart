@@ -1616,8 +1616,18 @@ class _MainViewState extends State<MainView> {
               ),
               if (!isVeryCompact) ...[
                 const SizedBox(width: 10),
+                // Gene - Dec, 5, 2026: show QueryBridge brand in top header instead of UniPaaS
+                // Text(
+                //   'UniPaaS',
+                //   style: GoogleFonts.outfit(
+                //     color: colors.textPrimary,
+                //     fontSize: 17,
+                //     fontWeight: FontWeight.w600,
+                //     letterSpacing: -0.2,
+                //   ),
+                // ),
                 Text(
-                  'UniPaaS',
+                  'QueryBridge',
                   style: GoogleFonts.outfit(
                     color: colors.textPrimary,
                     fontSize: 17,
@@ -1747,7 +1757,9 @@ class _MainViewState extends State<MainView> {
               _HeaderButton(
                 icon: Icons.info_outline,
                 iconColor: colors.textSecondary,
-                tooltip: 'About MagicSoftSQL',
+                // Gene - Dec, 5, 2026: rename header info tooltip to QueryBridge
+                // tooltip: 'About MagicSoftSQL',
+                tooltip: 'About QueryBridge',
                 onTap: _showAboutAppDialog,
               ),
             ],
@@ -1786,8 +1798,18 @@ class _MainViewState extends State<MainView> {
               ),
               if (!isVeryCompact) ...[
                 const SizedBox(width: 10),
+                // Gene - Dec, 5, 2026: show QueryBridge brand in top header instead of UniPaaS
+                // Text(
+                //   'UniPaaS',
+                //   style: GoogleFonts.outfit(
+                //     color: colors.textPrimary,
+                //     fontSize: 17,
+                //     fontWeight: FontWeight.w600,
+                //     letterSpacing: -0.2,
+                //   ),
+                // ),
                 Text(
-                  'UniPaaS',
+                  'QueryBridge',
                   style: GoogleFonts.outfit(
                     color: colors.textPrimary,
                     fontSize: 17,
@@ -2014,8 +2036,17 @@ class _MainViewState extends State<MainView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // Gene - Dec, 5, 2026: update About dialog title to QueryBridge
+                          // Text(
+                          //   'MagicSoftSQL',
+                          //   style: GoogleFonts.outfit(
+                          //     color: colors.textPrimary,
+                          //     fontSize: 18,
+                          //     fontWeight: FontWeight.w700,
+                          //   ),
+                          // ),
                           Text(
-                            'MagicSoftSQL',
+                            'QueryBridge',
                             style: GoogleFonts.outfit(
                               color: colors.textPrimary,
                               fontSize: 18,

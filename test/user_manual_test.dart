@@ -328,12 +328,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       // Open About Dialog
-      final aboutButton = find.byTooltip('About MagicSoftSQL');
+      // Gene - Dec, 5, 2026: update About dialog test expectation to QueryBridge
+      // final aboutButton = find.byTooltip('About MagicSoftSQL');
+      final aboutButton = find.byTooltip('About QueryBridge');
       expect(aboutButton, findsOneWidget);
       await tester.tap(aboutButton);
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('MagicSoftSQL'), findsWidgets);
+      // expect(find.text('MagicSoftSQL'), findsWidgets);
+      expect(find.text('QueryBridge'), findsWidgets);
       expect(find.text('User Manual (F1)'), findsOneWidget);
 
       // Tap User Manual from About Dialog

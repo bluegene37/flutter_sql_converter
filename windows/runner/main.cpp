@@ -27,7 +27,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 800);
-  if (!window.Create(L"MagicSoftSQL", origin, size)) {
+  // Gene - Dec, 5, 2026: update Win32 window title to QueryBridge
+  // if (!window.Create(L"MagicSoftSQL", origin, size)) {
+  if (!window.Create(L"QueryBridge", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

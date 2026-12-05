@@ -59,9 +59,12 @@ flutter_launcher_icons:
 #   certificate_password: "password"
 #   publisher: "CN=genexis.dev, O=genexis.dev" # Must match certificate Subject exactly
 msix_config:
-  display_name: "MagicSoftSQL"
+  # Gene - Dec, 5, 2026: rename app identity to QueryBridge
+  # display_name: "MagicSoftSQL"
+  display_name: "QueryBridge"
   publisher_display_name: "genexis.dev"
-  identity_name: "dev.genexis.magicsoftsql"
+  # identity_name: "dev.genexis.magicsoftsql"
+  identity_name: "dev.genexis.querybridge"
   # Gene - Dec, 5, 2026: sync msix_version with 1.0.5 and use 1024x1024 PNG logo for Store tiles
   # msix_version: "1.0.4.0"
   # logo_path: "windows/runner/resources/app_icon.ico"
@@ -76,7 +79,9 @@ msix_config:
 # Output: build/windows/x64/installer/
 inno_bundle:
   id: "382E5891-375B-4E2D-886C-20EAE6BE2006" # installer AppId — never change or reuse
-  name: "MagicSoftSQL"
+  # Gene - Dec, 5, 2026: rename Inno installer display name to QueryBridge
+  # name: "MagicSoftSQL"
+  name: "QueryBridge"
   publisher: "genexis.dev"
   installer_icon: "windows/runner/resources/app_icon.ico"
   admin: "auto"

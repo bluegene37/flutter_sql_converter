@@ -1,6 +1,8 @@
 <#
 .SYNOPSIS
-    Signs MagicSoftSQL Windows binaries (runner executable and Inno Setup installer).
+    # Gene - Dec, 5, 2026: rename signing labels to QueryBridge
+    # Signs MagicSoftSQL Windows binaries (runner executable and Inno Setup installer).
+    Signs QueryBridge Windows binaries (runner executable and Inno Setup installer).
 
 .DESCRIPTION
     Uses Microsoft SignTool (signtool.exe) to sign the application executable and the
@@ -103,7 +105,8 @@ if ($CreateSelfSigned) {
         -Type Custom `
         -Subject $Publisher `
         -KeyUsage DigitalSignature `
-        -FriendlyName "MagicSoftSQL Dev Code Signing" `
+        # -FriendlyName "MagicSoftSQL Dev Code Signing" `
+        -FriendlyName "QueryBridge Dev Code Signing" `
         -CertStoreLocation "Cert:\CurrentUser\My" `
         -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3") `
         -NotAfter (Get-Date).AddYears(3)

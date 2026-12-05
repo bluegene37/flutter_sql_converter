@@ -153,8 +153,11 @@ class UpdateService {
     Directory? dir,
     void Function(int received, int total)? onProgress,
   }) async {
+    // Gene - Dec, 5, 2026: rename updater temp dir prefix to QueryBridge
+    // final targetDir =
+    //     dir ?? await Directory.systemTemp.createTemp('magicsoftsql_update_');
     final targetDir =
-        dir ?? await Directory.systemTemp.createTemp('magicsoftsql_update_');
+        dir ?? await Directory.systemTemp.createTemp('querybridge_update_');
     final file = File(
       '${targetDir.path}${Platform.pathSeparator}${asset.name}',
     );

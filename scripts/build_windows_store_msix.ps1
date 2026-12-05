@@ -1,7 +1,9 @@
 # Gene - Dec, 5, 2026: build unsigned Microsoft Store MSIX with STORE_BUILD=true and Partner Center identity
 <#
 .SYNOPSIS
-    Builds and packages an unsigned Microsoft Store MSIX archive for MagicSoftSQL.
+    # Gene - Dec, 5, 2026: rename MSIX packaging references to QueryBridge
+    # Builds and packages an unsigned Microsoft Store MSIX archive for MagicSoftSQL.
+    Builds and packages an unsigned Microsoft Store MSIX archive for QueryBridge.
 
 .DESCRIPTION
     Automates the Microsoft Store MSIX packaging flow:
@@ -61,7 +63,8 @@ $version = $versionMatch.Groups['ver'].Value
 $msixVersion = "$version.0"
 
 $displayNameMatch = [regex]::Match($pubspecContent, '(?m)^\s*display_name:\s*"?(?<val>[^"\r\n#]+)"?')
-$pubspecDisplayName = if ($displayNameMatch.Success) { $displayNameMatch.Groups['val'].Value.Trim() } else { "MagicSoftSQL" }
+# $pubspecDisplayName = if ($displayNameMatch.Success) { $displayNameMatch.Groups['val'].Value.Trim() } else { "MagicSoftSQL" }
+$pubspecDisplayName = if ($displayNameMatch.Success) { $displayNameMatch.Groups['val'].Value.Trim() } else { "QueryBridge" }
 
 $pubDisplayMatch = [regex]::Match($pubspecContent, '(?m)^\s*publisher_display_name:\s*"?(?<val>[^"\r\n#]+)"?')
 $pubspecPublisherDisplayName = if ($pubDisplayMatch.Success) { $pubDisplayMatch.Groups['val'].Value.Trim() } else { "genexis.dev" }
@@ -91,7 +94,8 @@ if ([string]::IsNullOrWhiteSpace($resolvedPublisher)) {
 }
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " MagicSoftSQL - Microsoft Store MSIX Builder" -ForegroundColor Cyan
+# Write-Host " MagicSoftSQL - Microsoft Store MSIX Builder" -ForegroundColor Cyan
+Write-Host " QueryBridge - Microsoft Store MSIX Builder" -ForegroundColor Cyan
 Write-Host " Version: $version (MSIX: $msixVersion)" -ForegroundColor Cyan
 Write-Host " Display Name: $resolvedDisplayName" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -128,7 +132,8 @@ if (-not (Test-Path $distDir)) {
     New-Item -ItemType Directory -Path $distDir | Out-Null
 }
 
-$outputName = "magicsoftsql-$version-msstore"
+# $outputName = "magicsoftsql-$version-msstore"
+$outputName = "querybridge-$version-msstore"
 $expectedMsixPath = Join-Path $distDir "$outputName.msix"
 if (Test-Path $expectedMsixPath) {
     Remove-Item -Path $expectedMsixPath -Force

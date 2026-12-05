@@ -5,13 +5,15 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = MagicSoftSQL
+// Gene - Dec, 5, 2026: rename macOS bundle and product name to QueryBridge
+// PRODUCT_NAME = MagicSoftSQL
+PRODUCT_NAME = QueryBridge
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = dev.genexis.magicsoftsql
+// PRODUCT_BUNDLE_IDENTIFIER = dev.genexis.magicsoftsql
+PRODUCT_BUNDLE_IDENTIFIER = dev.genexis.querybridge
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 genexis.dev. All rights reserved.
 
-// Gene - Oct 7, 2026: Set Apple Development Team ID for macOS release and code signing
-DEVELOPMENT_TEAM = T7LB768N2Z
+// Gene - Dec, 5, 2026: remove personal Apple Team ID; set via Xcode signing or MACOS_SIGNING_IDENTITY in CI/scripts

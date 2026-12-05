@@ -11,7 +11,9 @@ Map<String, dynamic> release(String tag) => {
           'https://github.com/bluegene37/flutter_sql_converter/releases/tag/$tag',
       'assets': [
         {
-          'name': 'MagicSoftSQL-x86_64-Installer.exe',
+          // Gene - Dec, 5, 2026: rename sample installer asset to QueryBridge
+          // 'name': 'MagicSoftSQL-x86_64-Installer.exe',
+          'name': 'QueryBridge-x86_64-Installer.exe',
           'browser_download_url': 'https://example.com/installer.exe',
           'size': 10,
         },
@@ -229,7 +231,9 @@ void main() {
     test('quotes paths, installs silently, relaunches, self-deletes', () {
       final script = UpdateService.buildWindowsInstallScript(
         installerPath: r'C:\Users\Jo Doe\AppData\Local\Temp\inst.exe',
-        appExePath: r'C:\Program Files\MagicSoftSQL\magicsoftsql.exe',
+        // Gene - Dec, 5, 2026: rename sample Windows exe path to QueryBridge
+        // appExePath: r'C:\Program Files\MagicSoftSQL\magicsoftsql.exe',
+        appExePath: r'C:\Program Files\QueryBridge\querybridge.exe',
       );
       expect(
         script,
@@ -244,7 +248,8 @@ void main() {
           reason: 'batch scripts need CRLF line endings');
       // Relaunch line must come after the installer invocation.
       final installIdx = script.indexOf('inst.exe');
-      final relaunchIdx = script.indexOf('magicsoftsql.exe');
+      // final relaunchIdx = script.indexOf('magicsoftsql.exe');
+      final relaunchIdx = script.indexOf('querybridge.exe');
       expect(relaunchIdx, greaterThan(installIdx));
     });
   });

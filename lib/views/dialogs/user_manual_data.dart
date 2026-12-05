@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../models/manual_topic.dart';
 
 /// Centralized repository containing the offline documentation, knowledge base,
-/// and contextual help guides for MagicSoftSQL.
+// Gene - Dec, 5, 2026: rename app references in user manual to QueryBridge
+/// and contextual help guides for QueryBridge.
+// /// and contextual help guides for MagicSoftSQL.
 class UserManualData {
   const UserManualData._();
 
@@ -28,8 +30,11 @@ class UserManualData {
       sections: [
         ManualSection(
           title: 'System Architecture & Purpose',
+          // Gene - Dec, 5, 2026: rename app references in user manual to QueryBridge
+          // description:
+          //     'MagicSoftSQL is a high-performance desktop workbench designed to analyze, parse, and convert legacy Magic UniPaaS and Magic XPA XML program repositories into clean, readable, and optimized Microsoft SQL Server (T-SQL) queries. It reconstructs complex database operations, subtasks, join conditions, and expressions without requiring access to a live UniPaaS runtime.',
           description:
-              'MagicSoftSQL is a high-performance desktop workbench designed to analyze, parse, and convert legacy Magic UniPaaS and Magic XPA XML program repositories into clean, readable, and optimized Microsoft SQL Server (T-SQL) queries. It reconstructs complex database operations, subtasks, join conditions, and expressions without requiring access to a live UniPaaS runtime.',
+              'QueryBridge is a high-performance desktop workbench designed to analyze, parse, and convert legacy Magic UniPaaS and Magic XPA XML program repositories into clean, readable, and optimized Microsoft SQL Server (T-SQL) queries. It reconstructs complex database operations, subtasks, join conditions, and expressions without requiring access to a live UniPaaS runtime.',
           tags: ['Architecture', 'UniPaaS', 'T-SQL'],
         ),
         ManualSection(
@@ -142,8 +147,10 @@ class UserManualData {
         ),
         ManualSection(
           title: 'Smart Variable Filtering',
+          // description:
+          //     'UniPaaS programs often define dozens of internal screen virtuals or loop counters. MagicSoftSQL automatically filters out unused variables, displaying only the parameters that actively participate in WHERE conditions, JOIN ON clauses, or SQL expressions for the selected program or task.',
           description:
-              'UniPaaS programs often define dozens of internal screen virtuals or loop counters. MagicSoftSQL automatically filters out unused variables, displaying only the parameters that actively participate in WHERE conditions, JOIN ON clauses, or SQL expressions for the selected program or task.',
+              'UniPaaS programs often define dozens of internal screen virtuals or loop counters. QueryBridge automatically filters out unused variables, displaying only the parameters that actively participate in WHERE conditions, JOIN ON clauses, or SQL expressions for the selected program or task.',
           tip:
               'If a program has no active database parameters or no tables, the parameter panel automatically collapses to give full screen width to the query workbench.',
           tags: ['Smart Filter', 'Optimization'],
@@ -203,8 +210,10 @@ class UserManualData {
         ),
         ManualSection(
           title: 'Database Links & Join Operations',
+          // description:
+          //     'Each task node inspects its underlying DB and LNK elements. MagicSoftSQL identifies the primary transaction table and resolves all joined tables, link conditions, and expressions.',
           description:
-              'Each task node inspects its underlying DB and LNK elements. MagicSoftSQL identifies the primary transaction table and resolves all joined tables, link conditions, and expressions.',
+              'Each task node inspects its underlying DB and LNK elements. QueryBridge identifies the primary transaction table and resolves all joined tables, link conditions, and expressions.',
           tags: ['LNK', 'Joins', 'Transactions'],
         ),
       ],
@@ -237,8 +246,10 @@ class UserManualData {
         ),
         ManualSection(
           title: 'High-Performance Graph Caching',
+          // description:
+          //     'Scanning thousands of XML files can be IO-intensive. MagicSoftSQL hashes directory metadata to build a persistent cache on disk. Subsequent launches load the complete relationship graph instantaneously in milliseconds.',
           description:
-              'Scanning thousands of XML files can be IO-intensive. MagicSoftSQL hashes directory metadata to build a persistent cache on disk. Subsequent launches load the complete relationship graph instantaneously in milliseconds.',
+              'Scanning thousands of XML files can be IO-intensive. QueryBridge hashes directory metadata to build a persistent cache on disk. Subsequent launches load the complete relationship graph instantaneously in milliseconds.',
           tip:
               'If you modify XML files externally, click "Rescan" in the header bar (or press Cmd/Ctrl + R). One rescan refreshes the program list and the relationship graph together, so both tabs come back up to date in a single pass.',
           shortcuts: ['Cmd + R', 'Ctrl + R'],
@@ -394,8 +405,10 @@ class UserManualData {
       sections: [
         ManualSection(
           title: 'XML Folder Structure & Missing Files',
+          // description:
+          //     'MagicSoftSQL requires a folder containing exported XML programs. For full schema resolution, the folder or its parent should ideally contain the following standard files:',
           description:
-              'MagicSoftSQL requires a folder containing exported XML programs. For full schema resolution, the folder or its parent should ideally contain the following standard files:',
+              'QueryBridge requires a folder containing exported XML programs. For full schema resolution, the folder or its parent should ideally contain the following standard files:',
           steps: [
             'Prg_*.xml : Individual program definitions (required).',
             'DataSources.xml : Maps data source numeric IDs to real table and column names (highly recommended).',

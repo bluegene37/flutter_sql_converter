@@ -2,7 +2,9 @@
 class AppInfo {
   AppInfo._();
 
-  static const String appName = 'MagicSoftSQL';
+  // Gene - Dec, 5, 2026: rename app identity from MagicSoftSQL to QueryBridge
+  // static const String appName = 'MagicSoftSQL';
+  static const String appName = 'QueryBridge';
 
   /// Must mirror pubspec.yaml's `version:` (without the `+build` suffix).
   /// The update checker compares this against GitHub release tags, so bump

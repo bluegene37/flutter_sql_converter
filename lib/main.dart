@@ -37,7 +37,9 @@ class _UniPaasConverterAppState extends State<UniPaasConverterApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'MagicSoftSQL',
+      // Gene - Dec, 5, 2026: rename app title to QueryBridge
+      // title: 'MagicSoftSQL',
+      title: 'QueryBridge',
       debugShowCheckedModeBanner: false,
       themeMode: _themeMode,
       // Gene - Dec, 4, 2026: Wire MaterialApp ThemeData to neumorphic AppColors tokens

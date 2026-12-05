@@ -106,7 +106,9 @@ void main() {
           'html_url': 'https://example.com/releases/v1.1.0',
           'assets': [
             {
-              'name': 'MagicSoftSQL-x86_64-1.1.0-Installer.exe',
+              // Gene - Dec, 5, 2026: rename sample installer asset to QueryBridge
+              // 'name': 'MagicSoftSQL-x86_64-1.1.0-Installer.exe',
+              'name': 'QueryBridge-x86_64-1.1.0-Installer.exe',
               'browser_download_url': 'https://example.com/installer.exe',
               'size': 10,
             },

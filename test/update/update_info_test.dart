@@ -7,22 +7,27 @@ Map<String, dynamic> releaseJson() => {
           'https://github.com/bluegene37/flutter_sql_converter/releases/tag/v1.2.0',
       'assets': [
         {
-          'name': 'MagicSoftSQL-x86_64-1.2.0-Installer.exe',
+          // Gene - Dec, 5, 2026: rename sample release assets to QueryBridge
+          // 'name': 'MagicSoftSQL-x86_64-1.2.0-Installer.exe',
+          'name': 'QueryBridge-x86_64-1.2.0-Installer.exe',
           'browser_download_url': 'https://example.com/installer.exe',
           'size': 12345,
         },
         {
-          'name': 'MagicSoftSQL-1.2.0.dmg',
+          // 'name': 'MagicSoftSQL-1.2.0.dmg',
+          'name': 'QueryBridge-1.2.0.dmg',
           'browser_download_url': 'https://example.com/app.dmg',
           'size': 22222,
         },
         {
-          'name': 'magicsoftsql_1.2.0_amd64.deb',
+          // 'name': 'magicsoftsql_1.2.0_amd64.deb',
+          'name': 'querybridge_1.2.0_amd64.deb',
           'browser_download_url': 'https://example.com/app.deb',
           'size': 33333,
         },
         {
-          'name': 'magicsoftsql-1.2.0-linux-x64.tar.gz',
+          // 'name': 'magicsoftsql-1.2.0-linux-x64.tar.gz',
+          'name': 'querybridge-1.2.0-linux-x64.tar.gz',
           'browser_download_url': 'https://example.com/app.tar.gz',
           'size': 44444,
         },
@@ -54,13 +59,15 @@ void main() {
     test('falls back to any .exe on Windows when no installer suffix', () {
       final json = releaseJson();
       (json['assets'] as List)[0] = {
-        'name': 'MagicSoftSQL-portable.exe',
+        // 'name': 'MagicSoftSQL-portable.exe',
+        'name': 'QueryBridge-portable.exe',
         'browser_download_url': 'https://example.com/portable.exe',
         'size': 555,
       };
       final info =
           UpdateInfo.tryFromReleaseJson(json, UpdatePlatform.windows)!;
-      expect(info.asset!.name, 'MagicSoftSQL-portable.exe');
+      // expect(info.asset!.name, 'MagicSoftSQL-portable.exe');
+      expect(info.asset!.name, 'QueryBridge-portable.exe');
     });
 
     test('picks the DMG on macOS', () {

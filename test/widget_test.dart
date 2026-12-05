@@ -343,13 +343,16 @@ void main() {
     await tester.pumpWidget(const UniPaasConverterApp());
     await tester.pump(const Duration(milliseconds: 300));
 
-    final infoButton = find.byTooltip('About MagicSoftSQL');
+    // Gene - Dec, 5, 2026: update About dialog test expectation to QueryBridge
+    // final infoButton = find.byTooltip('About MagicSoftSQL');
+    final infoButton = find.byTooltip('About QueryBridge');
     expect(infoButton, findsOneWidget);
 
     await tester.tap(infoButton);
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('MagicSoftSQL'), findsWidgets);
+    // expect(find.text('MagicSoftSQL'), findsWidgets);
+    expect(find.text('QueryBridge'), findsWidgets);
     expect(find.text('v${AppInfo.appVersion}'), findsOneWidget);
     expect(find.text('KEYBOARD SHORTCUTS'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);

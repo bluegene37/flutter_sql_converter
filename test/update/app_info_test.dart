@@ -5,7 +5,9 @@ import 'package:flutter_sql_converter/app_info.dart';
 
 void main() {
   test('app name matches the product name', () {
-    expect(AppInfo.appName, 'MagicSoftSQL');
+    // Gene - Dec, 5, 2026: expect QueryBridge after rebrand
+    // expect(AppInfo.appName, 'MagicSoftSQL');
+    expect(AppInfo.appName, 'QueryBridge');
   });
 
   test('appVersion mirrors pubspec.yaml version stripped of build metadata',
