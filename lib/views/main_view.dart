@@ -1588,6 +1588,17 @@ class _MainViewState extends State<MainView> {
                     width: 30,
                     height: 30,
                     fit: BoxFit.cover,
+                    // Gene - Dec, 5, 2026: Match logo fallback to pure black and white icon
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(Icons.data_object, color: Colors.white, size: 17),
+                    ),
+                    /*
                     errorBuilder: (context, error, stackTrace) => Container(
                       width: 30,
                       height: 30,
@@ -1599,6 +1610,7 @@ class _MainViewState extends State<MainView> {
                       ),
                       child: const Icon(Icons.data_object, color: Color(0xFF16161A), size: 17),
                     ),
+                    */
                   ),
                 ),
               ),
@@ -1959,6 +1971,17 @@ class _MainViewState extends State<MainView> {
                           width: 38,
                           height: 38,
                           fit: BoxFit.cover,
+                          // Gene - Dec, 5, 2026: Match logo fallback to pure black and white icon
+                          errorBuilder: (context, error, stackTrace) => Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: Colors.black,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: const Icon(Icons.data_object, color: Colors.white, size: 22),
+                          ),
+                          /*
                           errorBuilder: (context, error, stackTrace) => Container(
                             width: 38,
                             height: 38,
@@ -1970,6 +1993,7 @@ class _MainViewState extends State<MainView> {
                             ),
                             child: const Icon(Icons.data_object, color: Color(0xFF16161A), size: 22),
                           ),
+                          */
                         ),
                       ),
                     ),
